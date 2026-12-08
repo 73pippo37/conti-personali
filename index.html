@@ -370,7 +370,7 @@ function renderTx(){const t=F.type;
   sheet(`${head(F.id?'Modifica movimento':F.useOnly?'Acquisto con '+esc(goal(F.goalFrom)?.name||''):'Nuovo movimento')}
   ${F.useOnly?'':seg([['exp','Spesa'],['inc','Entrata'],['tr','Trasferimento']],t,'ftype')}
   <input class="amt" inputmode="decimal" placeholder="0,00 €" value="${esc(F.amount)}" oninput="App.fv('amount',this.value)" aria-label="Cifra">
-  ${t!=='tr'?`<div class="cgrid">${cats.map(c=>`<button class="${F.catId===c.id?'on':''}" onclick="App.fcatSel('${c.id}')">${icon(c)}${esc(c.name)}</button>`).join('')}</div>`:''}
+  ${t!=='tr'?`<div class="cgrid">${cats.map(c=>`<button class="${F.catId===c.id?'on':''}" onclick="App.fcatSel('${c.id}')">${icon(c)}${esc(c.name)}</button>`).join('')}<button onclick="App.quickCat()"><span class="ic" style="background:var(--card2);border:1.5px dashed var(--line);font-size:24px;color:var(--acc)">+</span>Nuova</button></div>`:''}
   ${F.catId==='savings'?`<div class="field"><span>In quale obiettivo?</span>${S.goals.length?`<select onchange="App.fv('goalId',this.value)"><option value="">Scegli…</option>${S.goals.map(g=>`<option value="${g.id}" ${g.id===F.goalId?'selected':''}>${g.icon} ${esc(g.name)}</option>`).join('')}</select>`:`<p class="mute" style="margin:0">Prima crea un obiettivo nella sezione Risparmi.</p>`}</div>`:''}
   ${F.goalFrom?'':(S.accounts.length?`<div class="field"><span>${t==='tr'?'Da conto':'Conto'}</span><select onchange="App.fv('accId',this.value)">${accOpts(F.accId)}</select></div>`:'')}
   ${t==='tr'?`<div class="field"><span>A conto</span><select onchange="App.fv('toAccId',this.value)">${accOpts(F.toAccId)}</select></div>`:''}
@@ -406,8 +406,8 @@ function renderAcc(){sheet(`${head(E._new?'Nuovo conto':'Modifica conto')}<div c
   <div class="btns"><button class="btn pri" style="flex:1" onclick="App.saveAcc()">Salva</button>${E._new?'':`<button class="btn danger" onclick="App.delAcc()">Elimina</button>`}</div>`)}
 function editCat(id,fromSet){const c=id?cat(id):null;E=c?{...c}:{name:'',icon:'📦',color:COLORS[0],type:'exp',desc:'',cap:null,recalc:true};E._k='cat';E._new=!c;E._set=!!fromSet;renderCat()}
 function renderCat(){const sys=E.sys;
-  sheet(`${head(E._new?'Nuova categoria':'Modifica categoria')}
-  ${E._new?seg([['exp','Spesa'],['inc','Entrata']],E.type,'ctype'):''}
+  sheet(`${E._tx?`<div class="sh-h"><b>Nuova categoria ${E.type==='inc'?'entrata':'spesa'}</b><button class="x" onclick="App.backTx()" aria-label="Indietro">✕</button></div>`:head(E._new?'Nuova categoria':'Modifica categoria')}
+  ${E._new&&!E._tx?seg([['exp','Spesa'],['inc','Entrata']],E.type,'ctype'):''}
   <div class="field"><span>Nome</span><input id="e-n" value="${esc(E.name)}" ${sys?'disabled':''} oninput="App.evq('name',this.value)"></div>
   <div class="field"><span>Descrizione</span><input id="e-d" value="${esc(E.desc)}" placeholder="Es. uscite, serate" oninput="App.evq('desc',this.value)"></div>
   ${E.type==='exp'&&!sys?`<div class="field"><span>Tetto mensile € (vuoto = nessun tetto)</span><input id="e-c" inputmode="decimal" value="${E.cap??''}" placeholder="Es. 200" oninput="App.evq('capS',this.value)"></div>`:''}
@@ -445,6 +445,8 @@ const App={
   fv(k,v){F[k]=v},rtx(){renderTx()},
   fcatSel(id){F.catId=id;if(id==='savings')F.goalFrom=null;renderTx()},
   saveTx,
+  quickCat(){const f={...F};editCat(null);E.type=f.type==='inc'?'inc':'exp';E.icon=f.type==='inc'?'💰':'📦';E._tx=f;renderCat()},
+  backTx(){F=E._tx;renderTx()},
   delTx(){ask('Eliminare questo movimento?','Elimina',()=>{S.tx=S.tx.filter(x=>x.id!==F.id);save();close();render()})},
   askYes(){modalEl.classList.add('hid');const c=askCb;askCb=null;c&&c()},
   askNo(){modalEl.classList.add('hid');askCb=null},
@@ -473,7 +475,7 @@ const App={
     const old=cat(E.id);const c={id:E.id||uid(),name:n,icon:E.icon,color:E.color,type:E.type,desc:(E.desc||'').trim(),cap:E.type==='exp'&&!E.sys?cap:null,recalc:E.recalc!==false,capSince:E.capSince||null,sys:E.sys};
     if(c.cap!=null&&(!old||old.cap==null))c.capSince=ym(today());if(c.cap==null)c.capSince=null;
     const i=S.cats.findIndex(x=>x.id===c.id);if(i>=0)S.cats[i]=c;else S.cats.push(c);save();
-    if(E._set){ui.setTab='cat';settings()}else close();render()},
+    if(E._tx){F=E._tx;F.catId=c.id;render();renderTx();toast('Categoria creata');return}if(E._set){ui.setTab='cat';settings()}else close();render()},
   delCat(){const n=S.tx.filter(t=>t.catId===E.id).length+S.rec.filter(r=>r.catId===E.id).length;if(n)return toast('Categoria usata in '+n+' movimenti: non si può eliminare');
     ask('Eliminare la categoria '+esc(E.name)+'?','Elimina',()=>{S.cats=S.cats.filter(c=>c.id!==E.id);save();if(E._set)settings();else close();render()})},
   saveGoal(){const n=(E.name||'').trim(),t=num(E.target);if(!n)return toast("Dai un nome all'obiettivo");if(!(t>0))return toast('Inserisci la cifra obiettivo');if(!E.deadline)return toast('Scegli la scadenza');
