@@ -268,9 +268,9 @@ function vHome(){const m=ym(today());
   ${askHTML()}
   ${resHTML()}
   ${pr.length?`<h3>Ricorrenti da confermare</h3><div class="list">${pr.map(({r,m,d})=>{const c=cat(r.catId)||{icon:'❔',color:'#666',name:'?'};return `<div class="row">${icon(c)}<span class="tx"><span class="nm">${esc(r.note||c.name)}</span><span class="sub">${dShort(d)} · ${r.type==='inc'?'+':'−'}${eur(r.amount)}</span></span><span class="inl" style="flex:none"><button class="btn sm pri" onclick="App.confRec('${r.id}','${m}')">Conferma</button><button class="btn sm" onclick="App.skipRec('${r.id}','${m}')" aria-label="Salta">Salta</button></span></div>`}).join('')}</div>`:''}
+  <h3>Conti</h3><div class="list">${S.accounts.map(a=>{const b=balance(a.id);return `<button class="row" onclick="App.editAcc('${a.id}')">${icon(a)}<span class="tx"><span class="nm">${esc(a.name)}</span></span><span class="am ${b<0?'neg':''}">${eur(b)}</span></button>`}).join('')}</div>
   ${upHTML()}
   ${caps.length?`<h3>Oggi puoi spendere</h3><div class="list">${caps.map(c=>{const I=capInfo(c);const p=I.dynDay>0?Math.min(100,I.spToday/I.dynDay*100):100;return `<button class="row" onclick="App.tab('caps')">${icon(c)}<span class="tx"><span class="nm">${esc(c.name)}</span><span class="bar"><i style="width:${p}%;background:${I.spToday>I.dynDay?'var(--neg)':c.color}"></i></span></span><span class="am ${I.dynDay-I.spToday<0?'neg':''}">${eur(I.dynDay-I.spToday)}<small>rimasti oggi</small></span></button>`}).join('')}</div>`:''}
-  <h3>Conti</h3><div class="list">${S.accounts.map(a=>{const b=balance(a.id);return `<button class="row" onclick="App.editAcc('${a.id}')">${icon(a)}<span class="tx"><span class="nm">${esc(a.name)}</span></span><span class="am ${b<0?'neg':''}">${eur(b)}</span></button>`}).join('')}</div>
   <h3>Ultimi movimenti</h3>${txList(S.tx.filter(t=>!t.pending).sort(byDate).slice(0,12))}`}
 function askHTML(){const L=S.tx.filter(t=>dueAsk(t)).sort((a,b)=>a.date<b.date?-1:1);if(!L.length)return'';
   return `<h3>Da confermare</h3>`+L.map(t=>{const st=dueAsk(t),c=cat(t.catId)||{icon:'❔',name:'?'};const nm=esc(t.note||c.name);
