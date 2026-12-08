@@ -170,13 +170,18 @@ try{S=JSON.parse(localStorage.getItem(KEY))}catch(e){}
 if(!S||!S.v)S=defaults();
 function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){toast('Impossibile salvare sul dispositivo')}}
 
-const ui={tab:'home',ct:'exp',per:'month',anchor:today(),from:null,to:null,fcat:null,capP:'month',setTab:'acc'};
+const ui={no:null,tab:'home',ct:'exp',per:'month',anchor:today(),from:null,to:null,fcat:null,capP:'month',setTab:'acc'};
 const view=document.getElementById('view'),sheetEl=document.getElementById('sheet'),modalEl=document.getElementById('modal');
 const cat=id=>S.cats.find(c=>c.id===id);
 const acc=id=>S.accounts.find(a=>a.id===id);
 const goal=id=>S.goals.find(g=>g.id===id);
 const inR=(t,a,b)=>t.date>=a&&t.date<=b;
-const isSpend=t=>t.type==='exp'&&!t.goalFrom;
+const isSpend=t=>t.type==='exp'&&!t.goalFrom&&!t.pending;
+const addDays=(s,n)=>{const d=pd(s);d.setDate(d.getDate()+n);return ds(d)};
+const nowStr=()=>{const d=new Date();return ds(d)+'T'+pad(d.getHours())+':'+pad(d.getMinutes())};
+const initAsked=date=>{const a=[],t=today();if(t>=addDays(date,-7))a.push('7');if(t>=addDays(date,-1))a.push('1');return a};
+function dueAsk(t){if(!t.pending)return null;if(t.remindAt)return nowStr()>=t.remindAt?'day':null;const td=today(),a=t.asked||[];
+  if(td>=t.date)return'day';if(td>=addDays(t.date,-1))return a.includes('1')?null:'1';if(td>=addDays(t.date,-7))return a.includes('7')?null:'7';return null}
 const sum=a=>a.reduce((s,t)=>s+t.amount,0);
 const sumCat=(id,a,b)=>sum(S.tx.filter(t=>isSpend(t)&&t.catId===id&&inR(t,a,b)));
 const mStart=m=>m+'-01',mEnd=m=>m+'-'+pad(dim(m));
@@ -184,7 +189,7 @@ const mStart=m=>m+'-01',mEnd=m=>m+'-'+pad(dim(m));
 function balance(id){const a=acc(id);let b=+a.initial||0;
   for(const t of S.tx){if(t.type==='inc'&&t.accId===id)b+=t.amount;else if(isSpend(t)&&t.accId===id)b-=t.amount;else if(t.type==='tr'){if(t.accId===id)b-=t.amount;if(t.toAccId===id)b+=t.amount}}
   return b}
-function goalSaved(gid){let s=0;for(const t of S.tx){if(t.type==='exp'&&t.catId==='savings'&&t.goalId===gid&&!t.goalFrom)s+=t.amount;if(t.goalFrom===gid)s-=t.amount}return s}
+function goalSaved(gid){let s=0;for(const t of S.tx){if(t.pending)continue;if(t.type==='exp'&&t.catId==='savings'&&t.goalId===gid&&!t.goalFrom)s+=t.amount;if(t.goalFrom===gid)s-=t.amount}return s}
 function monthsTo(d){const n=new Date(),x=pd(d);return Math.max(1,(x.getFullYear()-n.getFullYear())*12+x.getMonth()-n.getMonth())}
 const effCap=(c,m)=>c.cap+((S.adj[c.id]||{})[m]||0);
 
@@ -213,8 +218,8 @@ function txRow(t){let c,nm,sub,am;
   if(t.type==='tr'){c={icon:'🔁',color:'#8395a7'};nm='Trasferimento';sub=(acc(t.accId)?.name||'?')+' → '+(acc(t.toAccId)?.name||'?');am=eur(t.amount)}
   else{c=cat(t.catId)||{icon:'❔',name:'Categoria eliminata',color:'#666'};nm=c.name;
     const where=t.goalFrom?'🐷 da '+(goal(t.goalFrom)?.name||'risparmio'):(t.goalId?'→ '+(goal(t.goalId)?.name||'obiettivo'):(acc(t.accId)?.name||''));
-    sub=[t.note,where].filter(Boolean).join(' · ');am=(t.type==='inc'?'+':'−')+eur(t.amount)}
-  return `<button class="row" onclick="App.editTx('${t.id}')">${icon(c)}<span class="tx"><span class="nm">${esc(nm)}</span><span class="sub">${esc(sub)}</span></span><span class="am ${t.type==='inc'?'pos':''}">${am}<small>${dShort(t.date)}</small></span></button>`}
+    sub=[t.pending?'⏳ Da pagare':'',t.note,where].filter(Boolean).join(' · ');am=(t.type==='inc'?'+':'−')+eur(t.amount)}
+  return `<button class="row" onclick="App.editTx('${t.id}')">${icon(c)}<span class="tx"><span class="nm">${esc(nm)}</span><span class="sub">${esc(sub)}</span></span><span class="am ${t.type==='inc'?'pos':''}${t.pending?' mute':''}">${am}<small>${dShort(t.date)}</small></span></button>`}
 const byDate=(a,b)=>a.date<b.date?1:a.date>b.date?-1:0;
 const txList=rows=>rows.length?`<div class="list">${rows.slice().sort(byDate).map(txRow).join('')}</div>`:`<div class="empty">Nessun movimento</div>`;
 const seg=(items,cur,fn)=>`<div class="seg">${items.map(([k,l])=>`<button class="${cur===k?'on':''}" onclick="App.${fn}('${k}')">${l}</button>`).join('')}</div>`;
@@ -257,12 +262,23 @@ function vHome(){const m=ym(today());
   const tot=S.accounts.reduce((s,a)=>s+balance(a.id),0);
   const pr=pendingRec();const caps=S.cats.filter(c=>c.cap!=null);
   return `<section class="hero"><div class="lbl">Saldo totale</div><div class="big ${tot<0?'neg':''}">${eur(tot)}</div>
-    <div class="duo"><div><span class="lbl">Entrate ${MESI[+m.slice(5)-1]}</span><b class="pos">+${eur(inc)}</b></div><div><span class="lbl">Uscite ${MESI[+m.slice(5)-1]}</span><b class="neg">−${eur(exp)}</b></div></div></section>
+    <div class="duo"><div><span class="lbl">Entrate ${MESI[+m.slice(5)-1]}</span><b class="pos">+${eur(inc)}</b></div><div><span class="lbl">Uscite ${MESI[+m.slice(5)-1]}</span><b class="neg">${exp>0.004?'−':''}${eur(exp)}</b></div></div></section>
+  ${askHTML()}
   ${resHTML()}
   ${pr.length?`<h3>Ricorrenti da confermare</h3><div class="list">${pr.map(({r,m,d})=>{const c=cat(r.catId)||{icon:'❔',color:'#666',name:'?'};return `<div class="row">${icon(c)}<span class="tx"><span class="nm">${esc(r.note||c.name)}</span><span class="sub">${dShort(d)} · ${r.type==='inc'?'+':'−'}${eur(r.amount)}</span></span><span class="inl" style="flex:none"><button class="btn sm pri" onclick="App.confRec('${r.id}','${m}')">Conferma</button><button class="btn sm" onclick="App.skipRec('${r.id}','${m}')" aria-label="Salta">Salta</button></span></div>`}).join('')}</div>`:''}
   <h3>Conti</h3><div class="list">${S.accounts.map(a=>{const b=balance(a.id);return `<button class="row" onclick="App.editAcc('${a.id}')">${icon(a)}<span class="tx"><span class="nm">${esc(a.name)}</span></span><span class="am ${b<0?'neg':''}">${eur(b)}</span></button>`}).join('')}</div>
   ${caps.length?`<h3>Oggi puoi spendere</h3><div class="list">${caps.map(c=>{const I=capInfo(c);const p=I.dynDay>0?Math.min(100,I.spToday/I.dynDay*100):100;return `<button class="row" onclick="App.tab('caps')">${icon(c)}<span class="tx"><span class="nm">${esc(c.name)}</span><span class="bar"><i style="width:${p}%;background:${I.spToday>I.dynDay?'var(--neg)':c.color}"></i></span></span><span class="am ${I.dynDay-I.spToday<0?'neg':''}">${eur(I.dynDay-I.spToday)}<small>rimasti oggi</small></span></button>`}).join('')}</div>`:''}
-  <h3>Ultimi movimenti</h3>${txList(S.tx.slice().sort(byDate).slice(0,12))}`}
+  ${upHTML()}
+  <h3>Ultimi movimenti</h3>${txList(S.tx.filter(t=>!t.pending).sort(byDate).slice(0,12))}`}
+function askHTML(){const L=S.tx.filter(t=>dueAsk(t)).sort((a,b)=>a.date<b.date?-1:1);if(!L.length)return'';
+  return `<h3>Da confermare</h3>`+L.map(t=>{const st=dueAsk(t),c=cat(t.catId)||{icon:'❔',name:'?'};const nm=esc(t.note||c.name);
+    const when=st==='7'?'tra una settimana':st==='1'?'domani':(t.date===today()?'oggi':t.date<today()?'scaduta il '+dShort(t.date):'il '+dShort(t.date));
+    const open=ui.no===t.id;const dflt=addDays(today(),1)+'T10:00';
+    return `<div class="alert"><p>${c.icon} <b>${nm}</b> · ${eur(t.amount)}</p><p class="mute">Scadenza ${when}. L'hai già pagata?</p>
+    <div class="btns"><button class="btn sm pri" onclick="App.paid('${t.id}')">Sì, pagata</button>${st==='day'?`<button class="btn sm" onclick="App.noPay('${t.id}')">No</button>`:`<button class="btn sm" onclick="App.notYet('${t.id}','${st}')">Non ancora</button>`}</div>
+    ${open?`<div class="field"><span>Quando vuoi che te lo richieda?</span><input type="datetime-local" id="rm-${t.id}" value="${dflt}"></div><div class="btns"><button class="btn sm pri" onclick="App.remind('${t.id}')">Richiedimelo allora</button><button class="btn sm danger" onclick="App.delPending('${t.id}')">Elimina la spesa</button></div>`:''}</div>`}).join('')}
+function upHTML(){const L=S.tx.filter(t=>t.pending).sort((a,b)=>a.date<b.date?-1:1);if(!L.length)return'';
+  return `<h3>Da pagare · ${eur(sum(L))}</h3>`+txList(L).replace('<div class="list">','<div class="list">')}
 
 function vCharts(){const[a,b]=range(ui.per,ui.anchor);const inc=ui.ct==='inc';
   const rows=S.tx.filter(t=>inR(t,a,b)&&(inc?t.type==='inc':isSpend(t)));
@@ -375,9 +391,10 @@ function renderTx(){const t=F.type;
   ${F.goalFrom?'':(S.accounts.length?`<div class="field"><span>${t==='tr'?'Da conto':'Conto'}</span><select onchange="App.fv('accId',this.value)">${accOpts(F.accId)}</select></div>`:'')}
   ${t==='tr'?`<div class="field"><span>A conto</span><select onchange="App.fv('toAccId',this.value)">${accOpts(F.toAccId)}</select></div>`:''}
   ${t==='exp'&&F.catId!=='savings'&&S.goals.length&&!F.useOnly?`<div class="field"><span>Pagato con un risparmio?</span><select onchange="App.fv('goalFrom',this.value||null);App.rtx()"><option value="">No, dal conto</option>${S.goals.map(g=>`<option value="${g.id}" ${g.id===F.goalFrom?'selected':''}>🐷 ${esc(g.name)}</option>`).join('')}</select></div>`:''}
-  <div class="grid2"><div class="field"><span>Data</span><input type="date" value="${F.date}" onchange="App.fv('date',this.value)"></div><div class="field"><span>Nota</span><input value="${esc(F.note)}" placeholder="Facoltativa" oninput="App.fv('note',this.value)"></div></div>
+  <div class="grid2"><div class="field"><span>Data</span><input type="date" value="${F.date}" onchange="App.fv('date',this.value);App.rtx()"></div><div class="field"><span>Nota</span><input value="${esc(F.note)}" placeholder="Facoltativa" oninput="App.fv('note',this.value)"></div></div>
   ${F.goalFrom?`<p class="mute" style="font-size:13px">Esce dal fondo: non pesa sul conto, sui grafici delle spese e sui tetti del mese.</p>`:''}
-  <div class="btns"><button class="btn pri" style="flex:1" onclick="App.saveTx()">Salva</button>${F.id?`<button class="btn danger" onclick="App.delTx()">Elimina</button>`:''}</div>`)}
+  ${F.pending?`<p class="mute" style="font-size:13px">⏳ Da pagare: non conta su saldi, grafici e tetti finché non la confermi. Ti chiedo conferma una settimana prima, il giorno prima e il giorno stesso.</p>`:(!F.id&&F.type==='exp'&&F.date>today()?`<p class="mute" style="font-size:13px">Data futura: la spesa resta "Da pagare" e conta solo quando confermi di averla pagata.</p>`:'')}
+  <div class="btns"><button class="btn pri" style="flex:1" onclick="App.saveTx()">Salva</button>${F.pending&&F.id?`<button class="btn" onclick="App.paid('${F.id}',1)">Pagata</button>`:''}${F.id?`<button class="btn danger" onclick="App.delTx()">Elimina</button>`:''}</div>`)}
 function saveTx(){const amt=num(F.amount);
   if(!(amt>0))return toast('Inserisci una cifra');
   if(F.type!=='tr'&&!F.catId)return toast('Scegli una categoria');
@@ -386,6 +403,8 @@ function saveTx(){const amt=num(F.amount);
   if(!F.goalFrom&&!acc(F.accId))return toast('Crea prima un conto');
   const exp=F.type==='exp';
   const t={id:F.id||uid(),type:F.type,amount:r2(amt),catId:F.type==='tr'?null:F.catId,accId:F.accId,toAccId:F.type==='tr'?F.toAccId:null,date:F.date||today(),note:(F.note||'').trim(),goalId:exp&&F.catId==='savings'?F.goalId:null,goalFrom:exp&&F.catId!=='savings'?(F.goalFrom||null):null,rec:F.rec||null};
+  const old=S.tx.find(x=>x.id===t.id);
+  if(t.type==='exp'){if(!old){if(t.date>today()){t.pending=true;t.asked=initAsked(t.date)}}else if(old.pending){t.pending=true;const same=old.date===t.date;t.asked=same?old.asked:initAsked(t.date);t.remindAt=same?old.remindAt||null:null}}
   const i=S.tx.findIndex(x=>x.id===t.id);if(i>=0)S.tx[i]=t;else S.tx.push(t);
   if(F.recMark){const r=S.rec.find(x=>x.id===F.recMark[0]);if(r&&!r.done.includes(F.recMark[1]))r.done.push(F.recMark[1])}
   if(!t.goalFrom)S.lastAcc=t.accId;save();close();render();toast('Salvato')}
@@ -445,6 +464,11 @@ const App={
   fv(k,v){F[k]=v},rtx(){renderTx()},
   fcatSel(id){F.catId=id;if(id==='savings')F.goalFrom=null;renderTx()},
   saveTx,
+  paid(id,fromSheet){const t=S.tx.find(x=>x.id===id);if(!t)return;t.pending=false;delete t.asked;delete t.remindAt;if(t.date>today())t.date=today();ui.no=null;save();if(fromSheet)close();render();toast('Segnata come pagata')},
+  notYet(id,st){const t=S.tx.find(x=>x.id===id);t.asked=[...new Set([...(t.asked||[]),st])];save();render()},
+  noPay(id){ui.no=ui.no===id?null:id;render()},
+  remind(id){const v=document.getElementById('rm-'+id)?.value;if(!v)return toast('Scegli giorno e ora');if(v<=nowStr())return toast('Scegli un momento futuro');const t=S.tx.find(x=>x.id===id);t.remindAt=v;ui.no=null;save();render();toast('Te lo richiedo il '+dShort(v.slice(0,10))+' alle '+v.slice(11))},
+  delPending(id){ask('Eliminare questa spesa da pagare?','Elimina',()=>{S.tx=S.tx.filter(x=>x.id!==id);ui.no=null;save();render()})},
   quickCat(){const f={...F};editCat(null);E.type=f.type==='inc'?'inc':'exp';E.icon=f.type==='inc'?'💰':'📦';E._tx=f;renderCat()},
   backTx(){F=E._tx;renderTx()},
   delTx(){ask('Eliminare questo movimento?','Elimina',()=>{S.tx=S.tx.filter(x=>x.id!==F.id);save();close();render()})},
@@ -492,7 +516,10 @@ const App={
   calcSet(k,v){if(k==='goals')S.calc.goals=v;else if(v===null)S.calc[k]=null;else{const n=num(v);if(isFinite(n))S.calc[k]=k==='margin'?Math.max(0,n):r2(n)}save();render()}
 };
 window.App=App;
+if((S.v||1)<2){S.tx.forEach(t=>{if(t.type==='exp'&&t.date>today()){t.pending=true;t.asked=initAsked(t.date)}});S.v=2;save()}
 document.querySelectorAll('#tabs button').forEach(b=>b.addEventListener('click',()=>App.tab(b.dataset.t)));
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&sheetEl.classList.contains('hid'))render()});
+setInterval(()=>{if(!document.hidden&&sheetEl.classList.contains('hid')&&ui.tab==='home'&&!ui.no)render()},60000);
 render();
 }
 </script>
