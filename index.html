@@ -282,14 +282,19 @@ function askHTML(){const L=S.tx.filter(t=>dueAsk(t)).sort((a,b)=>a.date<b.date?-
 function upHTML(){const L=S.tx.filter(t=>t.pending).sort((a,b)=>a.date<b.date?-1:1);if(!L.length)return'';
   return `<h3>Da pagare · ${eur(sum(L))}</h3>`+txList(L).replace('<div class="list">','<div class="list">')}
 
-function allowance(c,a,b){if(c.cap==null)return 0;const since=c.capSince||ym(today());let tot=0;
+function savedBefore(gid,d){let s=0;for(const t of S.tx){if(t.pending||t.date>=d)continue;if(t.type==='exp'&&t.catId==='savings'&&t.goalId===gid&&!t.goalFrom)s+=t.amount;if(t.goalFrom===gid)s-=t.amount}return s}
+function savAllowance(a,b){const cm=ym(today());let tot=0;
+  for(const g of S.goals){const req=Math.max(0,g.target-savedBefore(g.id,mStart(cm)))/monthsTo(g.deadline);if(req<=0)continue;
+    for(let m=ym(a);m<=ym(b);m=addM(m,1)){if(m>ym(g.deadline))break;const s=a>mStart(m)?a:mStart(m),e=b<mEnd(m)?b:mEnd(m);tot+=req*(Math.round((pd(e)-pd(s))/864e5)+1)/dim(m)}}
+  return tot}
+function allowance(c,a,b){if(c.id==='savings')return savAllowance(a,b);if(c.cap==null)return 0;const since=c.capSince||ym(today());let tot=0;
   for(let m=ym(a);m<=ym(b);m=addM(m,1)){if(m<since)continue;const s=a>mStart(m)?a:mStart(m),e=b<mEnd(m)?b:mEnd(m);tot+=effCap(c,m)*(Math.round((pd(e)-pd(s))/864e5)+1)/dim(m)}
   return Math.max(0,tot)}
 function vCharts(){const[a,b]=range(ui.per,ui.anchor);const inc=ui.ct==='inc';
   const rows=S.tx.filter(t=>inR(t,a,b)&&(inc?t.type==='inc':isSpend(t)));
   const pend=inc?[]:S.tx.filter(t=>t.pending&&!t.goalFrom&&inR(t,a,b));
   const g={},pg={};rows.forEach(t=>g[t.catId]=(g[t.catId]||0)+t.amount);pend.forEach(t=>pg[t.catId]=(pg[t.catId]||0)+t.amount);
-  const ids=new Set([...Object.keys(g),...Object.keys(pg),...(inc?[]:S.cats.filter(c=>c.cap!=null).map(c=>c.id))]);
+  const ids=new Set([...Object.keys(g),...Object.keys(pg),...(inc?[]:S.cats.filter(c=>c.cap!=null).map(c=>c.id)),...(!inc&&S.goals.length?['savings']:[])]);
   const parts=[...ids].map(id=>{const c=cat(id)||{id,name:'Eliminata',icon:'❔',color:'#666'};const v=g[id]||0,pp=pg[id]||0,al=inc?0:allowance(c,a,b);return{c,v,p:pp,al,size:Math.max(al,v+pp)}}).filter(x=>x.size>0.004).sort((x,y)=>y.size-x.size);
   const tot=sum(rows);const days=Math.round((pd(b)-pd(a))/864e5)+1;
   const list=ui.fcat?rows.filter(t=>t.catId===ui.fcat):rows;
@@ -300,11 +305,12 @@ function vCharts(){const[a,b]=range(ui.per,ui.anchor);const inc=ui.ct==='inc';
   ${ui.per==='custom'?`<div class="dates"><input type="date" value="${a}" onchange="App.cust('from',this.value)" aria-label="Dal"><input type="date" value="${b}" onchange="App.cust('to',this.value)" aria-label="Al"></div>`:
   `<div class="nav"><button onclick="App.mv(-1)" aria-label="Precedente">‹</button><b>${rLabel(ui.per,ui.anchor)}</b><button onclick="App.mv(1)" aria-label="Successivo">›</button></div>`}
   <div class="chartbox">${donut(segs,eur(tot),inc?'entrate':'spese')}</div>
-  ${hasSlots?`<div class="key"><span><i style="background:var(--ink)"></i>Speso</span><span><i style="background:var(--ink);opacity:.5"></i>Da pagare</span><span><i style="background:var(--ink);opacity:.16"></i>Libero nel tetto</span></div>`:''}
+  ${hasSlots?`<div class="key"><span><i style="background:var(--ink)"></i>Speso</span><span><i style="background:var(--ink);opacity:.5"></i>Da pagare</span><span><i style="background:var(--ink);opacity:.16"></i>Libero nel tetto / da risparmiare</span></div>`:''}
   ${days>1&&tot>0?`<p class="mute" style="text-align:center;margin:4px 0 10px;font-size:14px">Media ${eur(tot/days)} al giorno</p>`:''}
   ${parts.length?`<div>${parts.map(x=>{const over=x.al>0&&x.v>x.al+0.004;
-    const sub=[x.al>0?(over?`<span class="neg">sforato di ${eur(x.v-x.al)}</span>`:`liberi ${eur(Math.max(0,x.al-x.v-x.p))}`):'',x.p>0?`+${eur(x.p)} da pagare`:''].filter(Boolean).join(' · ');
-    return `<button class="leg ${ui.fcat===x.c.id?'on':''}" onclick="App.fcat('${x.c.id}')">${icon(x.c,36)}<span class="nm">${esc(x.c.name)}${sub?`<small class="lsub">${sub}</small>`:''}${x.al>0?`<span class="bar"><i style="width:${Math.min(100,x.v/x.al*100)}%;background:${over?'var(--neg)':x.c.color}"></i></span>`:''}</span><span class="pc">${x.al>0?Math.round(x.v/x.al*100)+'%':(tot&&x.v>0?(x.v/tot*100).toFixed(1)+'%':'')}</span><b>${eur(x.v)}${x.al>0?`<small class="lsub">di ${eur(x.al)}</small>`:''}</b></button>`}).join('')}</div>`:''}
+    const sv=x.c.id==='savings';
+    const sub=[x.al>0?(sv?(x.v>=x.al-0.004?`<span class="pos">quota messa da parte${x.v>x.al+0.004?' (+'+eur(x.v-x.al)+')':''}</span>`:`da mettere ancora ${eur(Math.max(0,x.al-x.v-x.p))}`):(over?`<span class="neg">sforato di ${eur(x.v-x.al)}</span>`:`liberi ${eur(Math.max(0,x.al-x.v-x.p))}`)):'',x.p>0?`+${eur(x.p)} da pagare`:''].filter(Boolean).join(' · ');
+    return `<button class="leg ${ui.fcat===x.c.id?'on':''}" onclick="App.fcat('${x.c.id}')">${icon(x.c,36)}<span class="nm">${esc(x.c.name)}${sub?`<small class="lsub">${sub}</small>`:''}${x.al>0?`<span class="bar"><i style="width:${Math.min(100,x.v/x.al*100)}%;background:${over&&!sv?'var(--neg)':x.c.color}"></i></span>`:''}</span><span class="pc">${x.al>0?Math.round(x.v/x.al*100)+'%':(tot&&x.v>0?(x.v/tot*100).toFixed(1)+'%':'')}</span><b>${eur(x.v)}${x.al>0?`<small class="lsub">di ${eur(x.al)}</small>`:''}</b></button>`}).join('')}</div>`:''}
   ${(()=>{const pl=ui.fcat?pend.filter(t=>t.catId===ui.fcat):pend;return pl.length?`<h3>Da pagare · ${eur(sum(pl))}</h3>${txList(pl)}`:''})()}
   <h3>${ui.fcat?esc(cat(ui.fcat)?.name||'')+' · ':''}Movimenti</h3>${txList(list)}`}
 
