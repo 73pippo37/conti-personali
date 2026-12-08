@@ -61,6 +61,8 @@ main{padding:4px 16px 20px;max-width:640px;margin:0 auto}
 .donut .d2{font:600 12px Manrope,sans-serif;fill:var(--mute)}
 .leg{display:flex;align-items:center;gap:10px;width:100%;padding:8px 10px;border-radius:14px;min-height:52px;text-align:left}
 .leg.on{background:var(--card)}
+.lsub{display:block;font-size:12px;font-weight:500;color:var(--mute);white-space:nowrap}.leg .bar{height:5px;margin-top:5px}
+.key{display:flex;justify-content:center;flex-wrap:wrap;gap:6px 14px;font-size:12px;color:var(--mute)}.key i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;vertical-align:-1px}
 .leg .nm{flex:1;font-weight:700}.leg .pc{color:var(--mute);font-size:13px;width:52px;text-align:right}.leg b{white-space:nowrap;width:104px;text-align:right}
 .dates{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px}
 .btn{min-height:44px;border-radius:12px;padding:0 16px;font-weight:800;background:var(--card2);border:1px solid var(--line)}
@@ -210,7 +212,7 @@ function rLabel(p,a){const[s,e]=range(p,a);
 
 /* ---------- grafica ---------- */
 function donut(parts,c1,c2){const R=80,C=2*Math.PI*R;const P=parts.filter(p=>p.v>0.004);const tot=P.reduce((s,p)=>s+p.v,0);let off=0;
-  const segs=tot>0?P.map(p=>{const l=p.v/tot*C;const gap=P.length>1?1.6:0;const s=`<circle r="${R}" cx="100" cy="100" fill="none" stroke="${p.color}" stroke-width="26" stroke-dasharray="${Math.max(l-gap,.6)} ${C}" stroke-dashoffset="${-off}" transform="rotate(-90 100 100)"/>`;off+=l;return s}).join(''):'';
+  const segs=tot>0?P.map(p=>{const l=p.v/tot*C;const gap=P.length>1?1.6:0;const s=`<circle r="${R}" cx="100" cy="100" fill="none" stroke="${p.color}" stroke-opacity="${p.op??1}" stroke-width="26" stroke-dasharray="${Math.max(l-gap,.6)} ${C}" stroke-dashoffset="${-off}" transform="rotate(-90 100 100)"/>`;off+=l;return s}).join(''):'';
   return `<svg viewBox="0 0 200 200" class="donut" role="img"><circle r="${R}" cx="100" cy="100" fill="none" stroke="#1a2540" stroke-width="26"/>${segs}<text x="100" y="99" text-anchor="middle" class="d1">${esc(c1)}</text><text x="100" y="121" text-anchor="middle" class="d2">${esc(c2)}</text></svg>`}
 const icon=(c,sz)=>`<span class="ic" style="background:${c.color}2e${sz?';width:'+sz+'px;height:'+sz+'px':''}">${c.icon}</span>`;
 
@@ -280,20 +282,30 @@ function askHTML(){const L=S.tx.filter(t=>dueAsk(t)).sort((a,b)=>a.date<b.date?-
 function upHTML(){const L=S.tx.filter(t=>t.pending).sort((a,b)=>a.date<b.date?-1:1);if(!L.length)return'';
   return `<h3>Da pagare · ${eur(sum(L))}</h3>`+txList(L).replace('<div class="list">','<div class="list">')}
 
+function allowance(c,a,b){if(c.cap==null)return 0;const since=c.capSince||ym(today());let tot=0;
+  for(let m=ym(a);m<=ym(b);m=addM(m,1)){if(m<since)continue;const s=a>mStart(m)?a:mStart(m),e=b<mEnd(m)?b:mEnd(m);tot+=effCap(c,m)*(Math.round((pd(e)-pd(s))/864e5)+1)/dim(m)}
+  return Math.max(0,tot)}
 function vCharts(){const[a,b]=range(ui.per,ui.anchor);const inc=ui.ct==='inc';
   const rows=S.tx.filter(t=>inR(t,a,b)&&(inc?t.type==='inc':isSpend(t)));
-  const g={};rows.forEach(t=>g[t.catId]=(g[t.catId]||0)+t.amount);
-  const parts=Object.entries(g).map(([id,v])=>({c:cat(id)||{id,name:'Eliminata',icon:'❔',color:'#666'},v})).sort((x,y)=>y.v-x.v);
+  const pend=inc?[]:S.tx.filter(t=>t.pending&&!t.goalFrom&&inR(t,a,b));
+  const g={},pg={};rows.forEach(t=>g[t.catId]=(g[t.catId]||0)+t.amount);pend.forEach(t=>pg[t.catId]=(pg[t.catId]||0)+t.amount);
+  const ids=new Set([...Object.keys(g),...Object.keys(pg),...(inc?[]:S.cats.filter(c=>c.cap!=null).map(c=>c.id))]);
+  const parts=[...ids].map(id=>{const c=cat(id)||{id,name:'Eliminata',icon:'❔',color:'#666'};const v=g[id]||0,pp=pg[id]||0,al=inc?0:allowance(c,a,b);return{c,v,p:pp,al,size:Math.max(al,v+pp)}}).filter(x=>x.size>0.004).sort((x,y)=>y.size-x.size);
   const tot=sum(rows);const days=Math.round((pd(b)-pd(a))/864e5)+1;
   const list=ui.fcat?rows.filter(t=>t.catId===ui.fcat):rows;
+  const hasSlots=parts.some(x=>x.al>0||x.p>0);
+  const segs=parts.flatMap(x=>[{v:x.v,color:x.c.color,op:1},{v:x.p,color:x.c.color,op:.5},{v:Math.max(0,x.al-x.v-x.p),color:x.c.color,op:.16}]);
   return `${seg([['exp','Spese'],['inc','Entrate']],ui.ct,'ct')}
   ${seg([['day','Giorno'],['week','Sett.'],['month','Mese'],['year','Anno'],['custom','Libero']],ui.per,'per')}
   ${ui.per==='custom'?`<div class="dates"><input type="date" value="${a}" onchange="App.cust('from',this.value)" aria-label="Dal"><input type="date" value="${b}" onchange="App.cust('to',this.value)" aria-label="Al"></div>`:
   `<div class="nav"><button onclick="App.mv(-1)" aria-label="Precedente">‹</button><b>${rLabel(ui.per,ui.anchor)}</b><button onclick="App.mv(1)" aria-label="Successivo">›</button></div>`}
-  <div class="chartbox">${donut(parts.map(p=>({v:p.v,color:p.c.color})),eur(tot),inc?'entrate':'uscite')}</div>
-  ${days>1&&tot>0?`<p class="mute" style="text-align:center;margin:-4px 0 10px;font-size:14px">Media ${eur(tot/days)} al giorno</p>`:''}
-  ${parts.length?`<div>${parts.map(p=>`<button class="leg ${ui.fcat===p.c.id?'on':''}" onclick="App.fcat('${p.c.id}')">${icon(p.c,36)}<span class="nm">${esc(p.c.name)}</span><span class="pc">${(p.v/tot*100).toFixed(1)}%</span><b>${eur(p.v)}</b></button>`).join('')}</div>`:''}
-  ${(()=>{const pend=inc?[]:S.tx.filter(t=>t.pending&&inR(t,a,b)&&(!ui.fcat||t.catId===ui.fcat));return pend.length?`<h3>Da pagare · ${eur(sum(pend))}</h3><p class="mute" style="font-size:13px;margin:-4px 2px 10px">Non ancora nel grafico: entrano quando confermi il pagamento.</p>${txList(pend)}`:''})()}
+  <div class="chartbox">${donut(segs,eur(tot),inc?'entrate':'spese')}</div>
+  ${hasSlots?`<div class="key"><span><i style="background:var(--ink)"></i>Speso</span><span><i style="background:var(--ink);opacity:.5"></i>Da pagare</span><span><i style="background:var(--ink);opacity:.16"></i>Libero nel tetto</span></div>`:''}
+  ${days>1&&tot>0?`<p class="mute" style="text-align:center;margin:4px 0 10px;font-size:14px">Media ${eur(tot/days)} al giorno</p>`:''}
+  ${parts.length?`<div>${parts.map(x=>{const over=x.al>0&&x.v>x.al+0.004;
+    const sub=[x.al>0?(over?`<span class="neg">sforato di ${eur(x.v-x.al)}</span>`:`liberi ${eur(Math.max(0,x.al-x.v-x.p))}`):'',x.p>0?`+${eur(x.p)} da pagare`:''].filter(Boolean).join(' · ');
+    return `<button class="leg ${ui.fcat===x.c.id?'on':''}" onclick="App.fcat('${x.c.id}')">${icon(x.c,36)}<span class="nm">${esc(x.c.name)}${sub?`<small class="lsub">${sub}</small>`:''}${x.al>0?`<span class="bar"><i style="width:${Math.min(100,x.v/x.al*100)}%;background:${over?'var(--neg)':x.c.color}"></i></span>`:''}</span><span class="pc">${x.al>0?Math.round(x.v/x.al*100)+'%':(tot&&x.v>0?(x.v/tot*100).toFixed(1)+'%':'')}</span><b>${eur(x.v)}${x.al>0?`<small class="lsub">di ${eur(x.al)}</small>`:''}</b></button>`}).join('')}</div>`:''}
+  ${(()=>{const pl=ui.fcat?pend.filter(t=>t.catId===ui.fcat):pend;return pl.length?`<h3>Da pagare · ${eur(sum(pl))}</h3>${txList(pl)}`:''})()}
   <h3>${ui.fcat?esc(cat(ui.fcat)?.name||'')+' · ':''}Movimenti</h3>${txList(list)}`}
 
 function capInfo(c){const t=today(),m=ym(t),days=dim(m),dn=+t.slice(8),left=days-dn+1;const eff=effCap(c,m);
