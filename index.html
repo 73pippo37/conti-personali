@@ -293,6 +293,7 @@ function vCharts(){const[a,b]=range(ui.per,ui.anchor);const inc=ui.ct==='inc';
   <div class="chartbox">${donut(parts.map(p=>({v:p.v,color:p.c.color})),eur(tot),inc?'entrate':'uscite')}</div>
   ${days>1&&tot>0?`<p class="mute" style="text-align:center;margin:-4px 0 10px;font-size:14px">Media ${eur(tot/days)} al giorno</p>`:''}
   ${parts.length?`<div>${parts.map(p=>`<button class="leg ${ui.fcat===p.c.id?'on':''}" onclick="App.fcat('${p.c.id}')">${icon(p.c,36)}<span class="nm">${esc(p.c.name)}</span><span class="pc">${(p.v/tot*100).toFixed(1)}%</span><b>${eur(p.v)}</b></button>`).join('')}</div>`:''}
+  ${(()=>{const pend=inc?[]:S.tx.filter(t=>t.pending&&inR(t,a,b)&&(!ui.fcat||t.catId===ui.fcat));return pend.length?`<h3>Da pagare · ${eur(sum(pend))}</h3><p class="mute" style="font-size:13px;margin:-4px 2px 10px">Non ancora nel grafico: entrano quando confermi il pagamento.</p>${txList(pend)}`:''})()}
   <h3>${ui.fcat?esc(cat(ui.fcat)?.name||'')+' · ':''}Movimenti</h3>${txList(list)}`}
 
 function capInfo(c){const t=today(),m=ym(t),days=dim(m),dn=+t.slice(8),left=days-dn+1;const eff=effCap(c,m);
