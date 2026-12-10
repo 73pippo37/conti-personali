@@ -61,6 +61,7 @@ main{padding:4px 16px 20px;max-width:640px;margin:0 auto}
 .donut .d2{font:600 12px Manrope,sans-serif;fill:var(--mute)}
 .leg{display:flex;align-items:center;gap:10px;width:100%;padding:8px 10px;border-radius:14px;min-height:52px;text-align:left}
 .leg.on{background:var(--card)}
+.leg{transition:opacity .2s,box-shadow .2s}.donut circle{transition:stroke-width .2s,stroke-opacity .2s}
 .lsub{display:block;font-size:12px;font-weight:500;color:var(--mute);white-space:nowrap}.leg .bar{height:5px;margin-top:5px}
 .key{display:flex;justify-content:center;flex-wrap:wrap;gap:6px 14px;font-size:12px;color:var(--mute)}.key i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;vertical-align:-1px}
 .leg .nm{flex:1;font-weight:700}.leg .pc{color:var(--mute);font-size:13px;width:52px;text-align:right}.leg b{white-space:nowrap;width:104px;text-align:right}
@@ -211,10 +212,10 @@ function rLabel(p,a){const[s,e]=range(p,a);
   return dShort(s)+' – '+dShort(e)}
 
 /* ---------- grafica ---------- */
-function donut(parts,c1,c2){const R=80,C=2*Math.PI*R;const P=parts.filter(p=>p.v>0.004);const tot=P.reduce((s,p)=>s+p.v,0);let off=0;
-  const segs=tot>0?P.map(p=>{const l=p.v/tot*C;const gap=P.length>1?1.6:0;const s=`<circle r="${R}" cx="100" cy="100" fill="none" stroke="${p.color}" stroke-opacity="${p.op??1}" stroke-width="26" stroke-dasharray="${Math.max(l-gap,.6)} ${C}" stroke-dashoffset="${-off}" transform="rotate(-90 100 100)"/>`;off+=l;return s}).join(''):'';
-  const grp={};let o2=0;for(const p of P){const l=p.v/tot*C;if(p.icon){const g=grp[p.k]||(grp[p.k]={icon:p.icon,s:o2,e:o2});g.e=o2+l}o2+=l}
-  const labs=tot>0?Object.values(grp).filter(g=>(g.e-g.s)/C>0.045).map(g=>{const an=(g.s+g.e)/2/C*2*Math.PI-Math.PI/2;const x=(100+R*Math.cos(an)).toFixed(1),y=(100+R*Math.sin(an)).toFixed(1);return `<circle cx="${x}" cy="${y}" r="11" fill="#0b1222" fill-opacity=".82"/><text x="${x}" y="${y}" text-anchor="middle" dominant-baseline="central" font-size="12.5">${esc(g.icon)}</text>`}).join(''):'';
+function donut(parts,c1,c2,sel){const R=80,C=2*Math.PI*R;const P=parts.filter(p=>p.v>0.004);const tot=P.reduce((s,p)=>s+p.v,0);let off=0;
+  const segs=tot>0?P.map(p=>{const l=p.v/tot*C;const gap=P.length>1?1.6:0;const s=`<circle r="${R}" cx="100" cy="100" fill="none" stroke="${p.color}" stroke-opacity="${(p.op??1)*(sel&&p.k!==sel?.22:1)}" stroke-width="${sel&&p.k===sel?34:26}" stroke-dasharray="${Math.max(l-gap,.6)} ${C}" stroke-dashoffset="${-off}" transform="rotate(-90 100 100)"${p.k?` onclick="App.fcat('${p.k}')" style="cursor:pointer;${sel&&p.k===sel?`filter:drop-shadow(0 0 6px ${p.color})`:''}"`:''}/>`;off+=l;return s}).join(''):'';
+  const grp={};let o2=0;for(const p of P){const l=p.v/tot*C;if(p.icon){const g=grp[p.k]||(grp[p.k]={k:p.k,icon:p.icon,s:o2,e:o2});g.e=o2+l}o2+=l}
+  const labs=tot>0?Object.values(grp).filter(g=>(g.e-g.s)/C>0.045).map(g=>{const an=(g.s+g.e)/2/C*2*Math.PI-Math.PI/2;const x=(100+R*Math.cos(an)).toFixed(1),y=(100+R*Math.sin(an)).toFixed(1);const dim=sel&&g.k!==sel?' opacity=".35"':'';return `<g${dim} pointer-events="none"><circle cx="${x}" cy="${y}" r="${sel&&g.k===sel?13:11}" fill="#0b1222" fill-opacity=".82"/><text x="${x}" y="${y}" text-anchor="middle" dominant-baseline="central" font-size="12.5">${esc(g.icon)}</text></g>`}).join(''):'';
   return `<svg viewBox="0 0 200 200" class="donut" role="img"><circle r="${R}" cx="100" cy="100" fill="none" stroke="#1a2540" stroke-width="26"/>${segs}${labs}<text x="100" y="99" text-anchor="middle" class="d1">${esc(c1)}</text><text x="100" y="121" text-anchor="middle" class="d2">${esc(c2)}</text></svg>`}
 const icon=(c,sz)=>`<span class="ic" style="background:${c.color}2e${sz?';width:'+sz+'px;height:'+sz+'px':''}">${c.icon}</span>`;
 
@@ -306,13 +307,13 @@ function vCharts(){const[a,b]=range(ui.per,ui.anchor);const inc=ui.ct==='inc';
   ${seg([['day','Giorno'],['week','Sett.'],['month','Mese'],['year','Anno'],['custom','Libero']],ui.per,'per')}
   ${ui.per==='custom'?`<div class="dates"><input type="date" value="${a}" onchange="App.cust('from',this.value)" aria-label="Dal"><input type="date" value="${b}" onchange="App.cust('to',this.value)" aria-label="Al"></div>`:
   `<div class="nav"><button onclick="App.mv(-1)" aria-label="Precedente">‹</button><b>${rLabel(ui.per,ui.anchor)}</b><button onclick="App.mv(1)" aria-label="Successivo">›</button></div>`}
-  <div class="chartbox">${donut(segs,eur(tot),inc?'entrate':'spese')}</div>
+  ${(()=>{const sx=ui.fcat&&parts.find(x=>x.c.id===ui.fcat);return `<div class="chartbox">${donut(segs,sx?eur(sx.v):eur(tot),sx?sx.c.name:(inc?'entrate':'spese'),sx?ui.fcat:null)}</div>`})()}
   ${hasSlots?`<div class="key"><span><i style="background:var(--ink)"></i>Speso</span><span><i style="background:var(--ink);opacity:.5"></i>Da pagare</span><span><i style="background:var(--ink);opacity:.16"></i>Libero nel tetto / da risparmiare</span></div>`:''}
   ${days>1&&tot>0?`<p class="mute" style="text-align:center;margin:4px 0 10px;font-size:14px">Media ${eur(tot/days)} al giorno</p>`:''}
   ${parts.length?`<div>${parts.map(x=>{const over=x.al>0&&x.v>x.al+0.004;
     const sv=x.c.id==='savings';
     const sub=[x.al>0?(sv?(x.v>=x.al-0.004?`<span class="pos">quota messa da parte${x.v>x.al+0.004?' (+'+eur(x.v-x.al)+')':''}</span>`:`da mettere ancora ${eur(Math.max(0,x.al-x.v-x.p))}`):(over?`<span class="neg">sforato di ${eur(x.v-x.al)}</span>`:`liberi ${eur(Math.max(0,x.al-x.v-x.p))}`)):'',x.p>0?`+${eur(x.p)} da pagare`:''].filter(Boolean).join(' · ');
-    return `<button class="leg ${ui.fcat===x.c.id?'on':''}" onclick="App.fcat('${x.c.id}')">${icon(x.c,36)}<span class="nm">${esc(x.c.name)}${sub?`<small class="lsub">${sub}</small>`:''}${x.al>0?`<span class="bar"><i style="width:${Math.min(100,x.v/x.al*100)}%;background:${over&&!sv?'var(--neg)':x.c.color}"></i></span>`:''}</span><span class="pc">${x.al>0?Math.round(x.v/x.al*100)+'%':(tot&&x.v>0?(x.v/tot*100).toFixed(1)+'%':'')}</span><b>${eur(x.v)}${x.al>0?`<small class="lsub">di ${eur(x.al)}</small>`:''}</b></button>`}).join('')}</div>`:''}
+    return `<button class="leg ${ui.fcat===x.c.id?'on':''}" style="${ui.fcat===x.c.id?`box-shadow:inset 0 0 0 2px ${x.c.color},0 0 16px ${x.c.color}55`:(ui.fcat?'opacity:.55':'')}" onclick="App.fcat('${x.c.id}')">${icon(x.c,36)}<span class="nm">${esc(x.c.name)}${sub?`<small class="lsub">${sub}</small>`:''}${x.al>0?`<span class="bar"><i style="width:${Math.min(100,x.v/x.al*100)}%;background:${over&&!sv?'var(--neg)':x.c.color}"></i></span>`:''}</span><span class="pc">${x.al>0?Math.round(x.v/x.al*100)+'%':(tot&&x.v>0?(x.v/tot*100).toFixed(1)+'%':'')}</span><b>${eur(x.v)}${x.al>0?`<small class="lsub">di ${eur(x.al)}</small>`:''}</b></button>`}).join('')}</div>`:''}
   ${(()=>{const pl=ui.fcat?pend.filter(t=>t.catId===ui.fcat):pend;return pl.length?`<h3>Da pagare · ${eur(sum(pl))}</h3>${txList(pl)}`:''})()}
   <h3>${ui.fcat?esc(cat(ui.fcat)?.name||'')+' · ':''}Movimenti</h3>${txList(list)}`}
 
@@ -542,7 +543,7 @@ document.querySelectorAll('#tabs button').forEach(b=>b.addEventListener('click',
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&sheetEl.classList.contains('hid'))render()});
 setInterval(()=>{if(!document.hidden&&sheetEl.classList.contains('hid')&&ui.tab==='home'&&!ui.no)render()},60000);
 render();
-const APP_V='2026-12-10-r8';
+const APP_V='2026-12-10-r9';
 function checkUpdate(){if(!/github\.io$/.test(location.hostname))return;
   fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'}).then(r=>r.text()).then(t=>{const m=t.match(/const APP_V='([^']+)'/);if(m&&m[1]!==APP_V)location.replace(location.pathname+'?v='+Date.now())}).catch(()=>{})}
 checkUpdate();document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkUpdate()});
