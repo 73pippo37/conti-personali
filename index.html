@@ -213,7 +213,9 @@ function rLabel(p,a){const[s,e]=range(p,a);
 /* ---------- grafica ---------- */
 function donut(parts,c1,c2){const R=80,C=2*Math.PI*R;const P=parts.filter(p=>p.v>0.004);const tot=P.reduce((s,p)=>s+p.v,0);let off=0;
   const segs=tot>0?P.map(p=>{const l=p.v/tot*C;const gap=P.length>1?1.6:0;const s=`<circle r="${R}" cx="100" cy="100" fill="none" stroke="${p.color}" stroke-opacity="${p.op??1}" stroke-width="26" stroke-dasharray="${Math.max(l-gap,.6)} ${C}" stroke-dashoffset="${-off}" transform="rotate(-90 100 100)"/>`;off+=l;return s}).join(''):'';
-  return `<svg viewBox="0 0 200 200" class="donut" role="img"><circle r="${R}" cx="100" cy="100" fill="none" stroke="#1a2540" stroke-width="26"/>${segs}<text x="100" y="99" text-anchor="middle" class="d1">${esc(c1)}</text><text x="100" y="121" text-anchor="middle" class="d2">${esc(c2)}</text></svg>`}
+  const grp={};let o2=0;for(const p of P){const l=p.v/tot*C;if(p.icon){const g=grp[p.k]||(grp[p.k]={icon:p.icon,s:o2,e:o2});g.e=o2+l}o2+=l}
+  const labs=tot>0?Object.values(grp).filter(g=>(g.e-g.s)/C>0.045).map(g=>{const an=(g.s+g.e)/2/C*2*Math.PI-Math.PI/2;const x=(100+R*Math.cos(an)).toFixed(1),y=(100+R*Math.sin(an)).toFixed(1);return `<circle cx="${x}" cy="${y}" r="11" fill="#0b1222" fill-opacity=".82"/><text x="${x}" y="${y}" text-anchor="middle" dominant-baseline="central" font-size="12.5">${esc(g.icon)}</text>`}).join(''):'';
+  return `<svg viewBox="0 0 200 200" class="donut" role="img"><circle r="${R}" cx="100" cy="100" fill="none" stroke="#1a2540" stroke-width="26"/>${segs}${labs}<text x="100" y="99" text-anchor="middle" class="d1">${esc(c1)}</text><text x="100" y="121" text-anchor="middle" class="d2">${esc(c2)}</text></svg>`}
 const icon=(c,sz)=>`<span class="ic" style="background:${c.color}2e${sz?';width:'+sz+'px;height:'+sz+'px':''}">${c.icon}</span>`;
 
 function txRow(t){let c,nm,sub,am;
@@ -299,7 +301,7 @@ function vCharts(){const[a,b]=range(ui.per,ui.anchor);const inc=ui.ct==='inc';
   const tot=sum(rows);const days=Math.round((pd(b)-pd(a))/864e5)+1;
   const list=ui.fcat?rows.filter(t=>t.catId===ui.fcat):rows;
   const hasSlots=parts.some(x=>x.al>0||x.p>0);
-  const segs=parts.flatMap(x=>[{v:x.v,color:x.c.color,op:1},{v:x.p,color:x.c.color,op:.5},{v:Math.max(0,x.al-x.v-x.p),color:x.c.color,op:.16}]);
+  const segs=parts.flatMap(x=>[{v:x.v,color:x.c.color,op:1,k:x.c.id,icon:x.c.icon},{v:x.p,color:x.c.color,op:.5,k:x.c.id,icon:x.c.icon},{v:Math.max(0,x.al-x.v-x.p),color:x.c.color,op:.16,k:x.c.id,icon:x.c.icon}]);
   return `${seg([['exp','Spese'],['inc','Entrate']],ui.ct,'ct')}
   ${seg([['day','Giorno'],['week','Sett.'],['month','Mese'],['year','Anno'],['custom','Libero']],ui.per,'per')}
   ${ui.per==='custom'?`<div class="dates"><input type="date" value="${a}" onchange="App.cust('from',this.value)" aria-label="Dal"><input type="date" value="${b}" onchange="App.cust('to',this.value)" aria-label="Al"></div>`:
@@ -540,7 +542,7 @@ document.querySelectorAll('#tabs button').forEach(b=>b.addEventListener('click',
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&sheetEl.classList.contains('hid'))render()});
 setInterval(()=>{if(!document.hidden&&sheetEl.classList.contains('hid')&&ui.tab==='home'&&!ui.no)render()},60000);
 render();
-const APP_V='2026-12-08-r7';
+const APP_V='2026-12-10-r8';
 function checkUpdate(){if(!/github\.io$/.test(location.hostname))return;
   fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'}).then(r=>r.text()).then(t=>{const m=t.match(/const APP_V='([^']+)'/);if(m&&m[1]!==APP_V)location.replace(location.pathname+'?v='+Date.now())}).catch(()=>{})}
 checkUpdate();document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkUpdate()});
