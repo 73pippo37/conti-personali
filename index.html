@@ -97,7 +97,7 @@ main{padding:4px 16px 20px;max-width:640px;margin:0 auto}
 .field{display:grid;gap:6px;margin-top:12px}.field>span{font-size:13px;color:var(--mute);font-weight:600}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 </style>
-<header class="top"><h1 id="title">Panoramica</h1><button class="gear" onclick="App.settings()" aria-label="Impostazioni">⚙️</button></header>
+<header class="top"><h1 id="title">Panoramica</h1><span style="display:flex;gap:8px"><button class="gear" id="cvbtn" onclick="App.cvOpen()" aria-label="Confronta valute">💱</button><button class="gear" onclick="App.settings()" aria-label="Impostazioni">⚙️</button></span></header>
 <main id="view"></main>
 
 <style>
@@ -161,7 +161,12 @@ const ym=s=>s.slice(0,7);
 const addM=(k,n)=>{let[y,m]=k.split('-').map(Number);m+=n;while(m>12){m-=12;y++}while(m<1){m+=12;y--}return y+'-'+pad(m)};
 const dim=k=>{const[y,m]=k.split('-').map(Number);return new Date(y,m,0).getDate()};
 const r2=v=>Math.round(v*100)/100;
-const eur=v=>(v<-0.004?'−':'')+Math.abs(v).toLocaleString('it-IT',{minimumFractionDigits:2,maximumFractionDigits:2})+' €';
+const CURS={EUR:['Euro','€'],CHF:['Franco svizzero','CHF'],GBP:['Sterlina britannica','£'],USD:['Dollaro USA','$'],SEK:['Corona svedese','SEK'],NOK:['Corona norvegese','NOK'],DKK:['Corona danese','DKK'],PLN:['Złoty polacco','zł'],CZK:['Corona ceca','Kč'],HUF:['Fiorino ungherese','Ft'],RON:['Leu romeno','lei'],ISK:['Corona islandese','ISK'],TRY:['Lira turca','₺']};
+const RATES0={EUR:1,CHF:0.9302,GBP:0.83848,USD:1.0711,SEK:11.3355,NOK:10.76,DKK:7.4758,PLN:4.4565,CZK:24.495,HUF:365.68,RON:5.3492,ISK:136.4,TRY:54.9552};
+const sym=c=>(CURS[c]||[c,c])[1];
+const eur=(v,c)=>(v<-0.004?'−':'')+Math.abs(v).toLocaleString('it-IT',{minimumFractionDigits:2,maximumFractionDigits:2})+' '+sym(c||(S&&S.cur)||'EUR');
+const rate=c=>(S.rates&&S.rates.r[c])||RATES0[c]||1;
+const conv=(v,f,t)=>{f=f||'EUR';t=t||'EUR';return f===t?v:v/rate(f)*rate(t)};
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const num=v=>{const n=parseFloat(String(v??'').replace(/\./g,(m,i,s)=>s.includes(',')?'':'.').replace(',','.'));return isFinite(n)?n:NaN};
 const mLabel=k=>MESI[+k.slice(5)-1]+' '+k.slice(0,4);
@@ -177,6 +182,7 @@ function defaults(){
 let S=null;
 try{S=JSON.parse(localStorage.getItem(KEY))}catch(e){}
 if(!S||!S.v)S=defaults();
+if(!S.cur)S.cur='EUR';if(!S.rates)S.rates={date:'2026-12-17',src:'BCE (valori salvati nell\'app)',r:{...RATES0}};S.accounts.forEach(a=>{if(!a.cur)a.cur='EUR'});
 function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){toast('Impossibile salvare sul dispositivo')}}
 
 const ui={no:null,tab:'home',ct:'exp',per:'month',anchor:today(),from:null,to:null,fcat:null,capP:'month',setTab:'acc'};
@@ -191,14 +197,16 @@ const nowStr=()=>{const d=new Date();return ds(d)+'T'+pad(d.getHours())+':'+pad(
 const initAsked=date=>{const a=[],t=today();if(t>=addDays(date,-7))a.push('7');if(t>=addDays(date,-1))a.push('1');return a};
 function dueAsk(t){if(!t.pending)return null;if(t.remindAt)return nowStr()>=t.remindAt?'day':null;const td=today(),a=t.asked||[];
   if(td>=t.date)return'day';if(td>=addDays(t.date,-1))return a.includes('1')?null:'1';if(td>=addDays(t.date,-7))return a.includes('7')?null:'7';return null}
-const sum=a=>a.reduce((s,t)=>s+t.amount,0);
+const amt=t=>conv(t.amount,t.cur,S.cur);
+const sum=a=>a.reduce((s,t)=>s+amt(t),0);
 const sumCat=(id,a,b)=>sum(S.tx.filter(t=>isSpend(t)&&t.catId===id&&inR(t,a,b)));
 const mStart=m=>m+'-01',mEnd=m=>m+'-'+pad(dim(m));
 
-function balance(id){const a=acc(id);let b=+a.initial||0;
-  for(const t of S.tx){if(t.type==='inc'&&t.accId===id)b+=t.amount;else if(isSpend(t)&&t.accId===id)b-=t.amount;else if(t.type==='tr'){if(t.accId===id)b-=t.amount;if(t.toAccId===id)b+=t.amount}}
+function balance(id){const a=acc(id);let b=+a.initial||0;const v=t=>conv(t.amount,t.cur,a.cur);
+  for(const t of S.tx){if(t.type==='inc'&&t.accId===id)b+=v(t);else if(isSpend(t)&&t.accId===id)b-=v(t);else if(t.type==='tr'){if(t.accId===id)b-=v(t);if(t.toAccId===id)b+=t.toAmount!=null?t.toAmount:v(t)}}
   return b}
-function goalSaved(gid){let s=0;for(const t of S.tx){if(t.pending)continue;if(t.type==='exp'&&t.catId==='savings'&&t.goalId===gid&&!t.goalFrom)s+=t.amount;if(t.goalFrom===gid)s-=t.amount}return s}
+const balMain=id=>conv(balance(id),acc(id).cur,S.cur);
+function goalSaved(gid){let s=0;for(const t of S.tx){if(t.pending)continue;if(t.type==='exp'&&t.catId==='savings'&&t.goalId===gid&&!t.goalFrom)s+=amt(t);if(t.goalFrom===gid)s-=amt(t)}return s}
 function monthsTo(d){const n=new Date(),x=pd(d);return Math.max(1,(x.getFullYear()-n.getFullYear())*12+x.getMonth()-n.getMonth())}
 const effCap=(c,m)=>c.cap+((S.adj[c.id]||{})[m]||0);
 
@@ -226,10 +234,10 @@ function donut(parts,c1,c2,sel){const R=80,C=2*Math.PI*R;const P=parts.filter(p=
 const icon=(c,sz)=>`<span class="ic" style="background:${c.color}2e${sz?';width:'+sz+'px;height:'+sz+'px':''}">${c.icon}</span>`;
 
 function txRow(t){let c,nm,sub,am;
-  if(t.type==='tr'){c={icon:'🔁',color:'#8395a7'};nm='Trasferimento';sub=(acc(t.accId)?.name||'?')+' → '+(acc(t.toAccId)?.name||'?');am=eur(t.amount)}
+  if(t.type==='tr'){c={icon:'🔁',color:'#8395a7'};nm='Trasferimento';sub=(acc(t.accId)?.name||'?')+' → '+(acc(t.toAccId)?.name||'?');am=eur(t.amount,t.cur)+(t.toAmount!=null&&acc(t.toAccId)&&acc(t.toAccId).cur!==(t.cur||'EUR')?' → '+eur(t.toAmount,acc(t.toAccId).cur):'')}
   else{c=cat(t.catId)||{icon:'❔',name:'Categoria eliminata',color:'#666'};nm=c.name;
     const where=t.goalFrom?'🐷 da '+(goal(t.goalFrom)?.name||'risparmio'):(t.goalId?'→ '+(goal(t.goalId)?.name||'obiettivo'):(acc(t.accId)?.name||''));
-    sub=[t.pending?'⏳ Da pagare':'',t.note,where].filter(Boolean).join(' · ');am=(t.type==='inc'?'+':'−')+eur(t.amount)}
+    sub=[t.pending?'⏳ Da pagare':'',t.note,where].filter(Boolean).join(' · ');am=(t.type==='inc'?'+':'−')+eur(t.amount,t.cur)}
   return `<button class="row" onclick="App.editTx('${t.id}')">${icon(c)}<span class="tx"><span class="nm">${esc(nm)}</span><span class="sub">${esc(sub)}</span></span><span class="am ${t.type==='inc'?'pos':''}${t.pending?' mute':''}">${am}<small>${dShort(t.date)}</small></span></button>`}
 const byDate=(a,b)=>a.date<b.date?1:a.date>b.date?-1:0;
 const txList=rows=>rows.length?`<div class="list">${rows.slice().sort(byDate).map(txRow).join('')}</div>`:`<div class="empty">Nessun movimento</div>`;
@@ -258,7 +266,7 @@ function resolve(cid,m,mode){const c=cat(cid);const diff=r2(sumCat(cid,mStart(m)
   const add=(mm,v)=>{S.adj[cid]=S.adj[cid]||{};S.adj[cid][mm]=r2((S.adj[cid][mm]||0)+v)};
   if(mode==='next'||mode==='carry')add(addM(m,1),-diff);
   if(mode==='spread'){const n=Math.max(1,Math.min(24,parseInt(document.getElementById('sp-'+cid)?.value)||3));for(let i=1;i<=n;i++)add(addM(m,i),-diff/n)}
-  if(mode==='save'){const g=document.getElementById('sg-'+cid)?.value;if(g)S.tx.push({id:uid(),type:'exp',amount:r2(-diff),catId:'savings',goalId:g,accId:S.lastAcc||S.accounts[0].id,toAccId:null,date:today(),note:'Avanzo '+c.name+' di '+mLabel(m),goalFrom:null})}
+  if(mode==='save'){const g=document.getElementById('sg-'+cid)?.value;if(g)S.tx.push({id:uid(),type:'exp',amount:r2(-diff),cur:S.cur,catId:'savings',goalId:g,accId:S.lastAcc||S.accounts[0].id,toAccId:null,date:today(),note:'Avanzo '+c.name+' di '+mLabel(m),goalFrom:null})}
   S.resolved[cid+'|'+m]=1;save();render();toast('Fatto')}
 
 /* ---------- ricorrenti ---------- */
@@ -270,14 +278,14 @@ function pendingRec(){const out=[];const cur=ym(today());
 function vHome(){const m=ym(today());
   const inc=sum(S.tx.filter(t=>t.type==='inc'&&inR(t,mStart(m),mEnd(m))));
   const exp=sum(S.tx.filter(t=>isSpend(t)&&inR(t,mStart(m),mEnd(m))));
-  const tot=S.accounts.reduce((s,a)=>s+balance(a.id),0);
+  const tot=S.accounts.reduce((s,a)=>s+balMain(a.id),0);
   const pr=pendingRec();const caps=S.cats.filter(c=>c.cap!=null);
   return `<section class="hero"><div class="lbl">Saldo totale</div><div class="big ${tot<0?'neg':''}">${eur(tot)}</div>
     <div class="duo"><div><span class="lbl">Entrate ${MESI[+m.slice(5)-1]}</span><b class="pos">+${eur(inc)}</b></div><div><span class="lbl">Uscite ${MESI[+m.slice(5)-1]}</span><b class="neg">${exp>0.004?'−':''}${eur(exp)}</b></div></div></section>
   ${askHTML()}
   ${resHTML()}
   ${pr.length?`<h3>Ricorrenti da confermare</h3><div class="list">${pr.map(({r,m,d})=>{const c=cat(r.catId)||{icon:'❔',color:'#666',name:'?'};return `<div class="row">${icon(c)}<span class="tx"><span class="nm">${esc(r.note||c.name)}</span><span class="sub">${dShort(d)} · ${r.type==='inc'?'+':'−'}${eur(r.amount)}</span></span><span class="inl" style="flex:none"><button class="btn sm pri" onclick="App.confRec('${r.id}','${m}')">Conferma</button><button class="btn sm" onclick="App.skipRec('${r.id}','${m}')" aria-label="Salta">Salta</button></span></div>`}).join('')}</div>`:''}
-  <h3 id="h-conti">Conti</h3><div class="list">${S.accounts.map(a=>{const b=balance(a.id);return `<button class="row" onclick="App.editAcc('${a.id}')">${icon(a)}<span class="tx"><span class="nm">${esc(a.name)}</span></span><span class="am ${b<0?'neg':''}">${eur(b)}</span></button>`}).join('')}</div>
+  <h3 id="h-conti">Conti</h3><div class="list">${S.accounts.map(a=>{const b=balance(a.id);return `<button class="row" onclick="App.editAcc('${a.id}')">${icon(a)}<span class="tx"><span class="nm">${esc(a.name)}</span></span><span class="am ${b<0?'neg':''}">${eur(b,a.cur)}${a.cur!==S.cur?`<small>≈ ${eur(balMain(a.id))}</small>`:''}</span></button>`}).join('')}</div>
   ${upHTML()}
   ${caps.length?`<h3>Oggi puoi spendere</h3><div class="list">${caps.map(c=>{const I=capInfo(c);const p=I.dynDay>0?Math.min(100,I.spToday/I.dynDay*100):100;return `<button class="row" onclick="App.tab('caps')">${icon(c)}<span class="tx"><span class="nm">${esc(c.name)}</span><span class="bar"><i style="width:${p}%;background:${I.spToday>I.dynDay?'var(--neg)':c.color}"></i></span></span><span class="am ${I.dynDay-I.spToday<0?'neg':''}">${eur(I.dynDay-I.spToday)}<small>rimasti oggi</small></span></button>`}).join('')}</div>`:''}
   <h3>Ultimi movimenti</h3>${txList(S.tx.filter(t=>!t.pending).sort(byDate).slice(0,12))}`}
@@ -285,13 +293,13 @@ function askHTML(){const L=S.tx.filter(t=>dueAsk(t)).sort((a,b)=>a.date<b.date?-
   return `<h3>Da confermare</h3>`+L.map(t=>{const st=dueAsk(t),c=cat(t.catId)||{icon:'❔',name:'?'};const nm=esc(t.note||c.name);
     const when=st==='7'?'tra una settimana':st==='1'?'domani':(t.date===today()?'oggi':t.date<today()?'scaduta il '+dShort(t.date):'il '+dShort(t.date));
     const open=ui.no===t.id;const dflt=addDays(today(),1)+'T10:00';
-    return `<div class="alert"><p>${c.icon} <b>${nm}</b> · ${eur(t.amount)}</p><p class="mute">Scadenza ${when}. L'hai già pagata?</p>
+    return `<div class="alert"><p>${c.icon} <b>${nm}</b> · ${eur(t.amount,t.cur)}</p><p class="mute">Scadenza ${when}. L'hai già pagata?</p>
     <div class="btns"><button class="btn sm pri" onclick="App.paid('${t.id}')">Sì, pagata</button>${st==='day'?`<button class="btn sm" onclick="App.noPay('${t.id}')">No</button>`:`<button class="btn sm" onclick="App.notYet('${t.id}','${st}')">Non ancora</button>`}</div>
     ${open?`<div class="field"><span>Quando vuoi che te lo richieda?</span><input type="datetime-local" id="rm-${t.id}" value="${dflt}"></div><div class="btns"><button class="btn sm pri" onclick="App.remind('${t.id}')">Richiedimelo allora</button><button class="btn sm danger" onclick="App.delPending('${t.id}')">Elimina la spesa</button></div>`:''}</div>`}).join('')}
 function upHTML(){const L=S.tx.filter(t=>t.pending).sort((a,b)=>a.date<b.date?-1:1);if(!L.length)return'';
   return `<h3>Da pagare · ${eur(sum(L))}</h3>`+txList(L).replace('<div class="list">','<div class="list">')}
 
-function savedBefore(gid,d){let s=0;for(const t of S.tx){if(t.pending||t.date>=d)continue;if(t.type==='exp'&&t.catId==='savings'&&t.goalId===gid&&!t.goalFrom)s+=t.amount;if(t.goalFrom===gid)s-=t.amount}return s}
+function savedBefore(gid,d){let s=0;for(const t of S.tx){if(t.pending||t.date>=d)continue;if(t.type==='exp'&&t.catId==='savings'&&t.goalId===gid&&!t.goalFrom)s+=amt(t);if(t.goalFrom===gid)s-=amt(t)}return s}
 function savAllowance(a,b){const cm=ym(today());let tot=0;
   for(const g of S.goals){const req=Math.max(0,g.target-savedBefore(g.id,mStart(cm)))/monthsTo(g.deadline);if(req<=0)continue;
     for(let m=ym(a);m<=ym(b);m=addM(m,1)){if(m>ym(g.deadline))break;const s=a>mStart(m)?a:mStart(m),e=b<mEnd(m)?b:mEnd(m);tot+=req*(Math.round((pd(e)-pd(s))/864e5)+1)/dim(m)}}
@@ -302,7 +310,7 @@ function allowance(c,a,b){if(c.id==='savings')return savAllowance(a,b);if(c.cap=
 function vCharts(){const[a,b]=range(ui.per,ui.anchor);const inc=ui.ct==='inc';
   const rows=S.tx.filter(t=>inR(t,a,b)&&(inc?t.type==='inc':isSpend(t)));
   const pend=inc?[]:S.tx.filter(t=>t.pending&&!t.goalFrom&&inR(t,a,b));
-  const g={},pg={};rows.forEach(t=>g[t.catId]=(g[t.catId]||0)+t.amount);pend.forEach(t=>pg[t.catId]=(pg[t.catId]||0)+t.amount);
+  const g={},pg={};rows.forEach(t=>g[t.catId]=(g[t.catId]||0)+amt(t));pend.forEach(t=>pg[t.catId]=(pg[t.catId]||0)+amt(t));
   const ids=new Set([...Object.keys(g),...Object.keys(pg),...(inc?[]:S.cats.filter(c=>c.cap!=null).map(c=>c.id)),...(!inc&&S.goals.length?['savings']:[])]);
   const parts=[...ids].map(id=>{const c=cat(id)||{id,name:'Eliminata',icon:'❔',color:'#666'};const v=g[id]||0,pp=pg[id]||0,al=inc?0:allowance(c,a,b);return{c,v,p:pp,al,size:Math.max(al,v+pp)}}).filter(x=>x.size>0.004).sort((x,y)=>y.size-x.size);
   const tot=sum(rows);const days=Math.round((pd(b)-pd(a))/864e5)+1;
@@ -379,7 +387,7 @@ function vCalc(){const C=S.calc;const ae=avgLast('exp'),ai=avgLast('inc');
   <h3>Cosa vuoi permetterti</h3>
   ${items.length?`<div class="list">${items.map(i=>`<div class="row"><span class="tx"><span class="nm">${esc(i.name)}</span><span class="sub">${eur(i.amount)} entro ${dShort(i.date)} ${i.date.slice(0,4)} · ${i.mo} ${i.mo===1?'mese':'mesi'}</span></span><span class="am">${eur(i.m)}<small>al mese</small></span><button class="x" onclick="App.delItem('${i.id}')" aria-label="Rimuovi">✕</button></div>`).join('')}</div>`:`<div class="empty">Aggiungi le cose che vuoi comprare o fare, con cifra e data.</div>`}
   <div class="card" style="margin-top:10px"><div class="field"><span>Cosa</span><input id="ci-n" placeholder="Es. MacBook Pro"></div>
-    <div class="grid2"><div class="field"><span>Cifra €</span><input id="ci-a" inputmode="decimal" placeholder="4000"></div><div class="field"><span>Entro il</span><input id="ci-d" type="date" value="${addM(ym(today()),6)}-01"></div></div>
+    <div class="grid2"><div class="field"><span>Cifra ${sym(S.cur)}</span><input id="ci-a" inputmode="decimal" placeholder="4000"></div><div class="field"><span>Entro il</span><input id="ci-d" type="date" value="${addM(ym(today()),6)}-01"></div></div>
     <div class="btns"><button class="btn pri" onclick="App.addItem()">Aggiungi voce</button></div></div>
   <h3>Base del calcolo</h3>
   <div class="card"><div class="field"><span>Spese mensili ${C.exp==null?`(media ultimi ${ae.n||0} mesi)`:'(inserite a mano)'}</span><div class="inl"><input inputmode="decimal" value="${r2(exp)}" onchange="App.calcSet('exp',this.value)">${C.exp!=null?`<button class="btn sm" onclick="App.calcSet('exp',null)">Media</button>`:''}</div></div>
@@ -404,7 +412,10 @@ let tt;function toast(m){const e=document.getElementById('toast');e.textContent=
 const head=t=>`<div class="sh-h"><b>${t}</b><button class="x" onclick="App.close()" aria-label="Chiudi">✕</button></div>`;
 const iconPick=(cur,fn)=>`<div class="pick">${ICONS.map(i=>`<button class="${i===cur?'on':''}" onclick="App.${fn}('icon','${i}')">${i}</button>`).join('')}</div>`;
 const colorPick=(cur,fn)=>`<div class="pick">${COLORS.map(c=>`<button class="co ${c===cur?'on':''}" style="background:${c}" onclick="App.${fn}('color','${c}')" aria-label="Colore ${c}"></button>`).join('')}</div>`;
-const accOpts=sel=>S.accounts.map(a=>`<option value="${a.id}" ${a.id===sel?'selected':''}>${a.icon} ${esc(a.name)}</option>`).join('');
+const curOpts=sel=>Object.keys(CURS).map(c=>`<option value="${c}" ${c===sel?'selected':''}>${c} · ${CURS[c][0]}</option>`).join('');
+const r2x=v=>Math.round(v*10000)/10000;
+const accOpts=sel=>S.accounts.map(a=>`<option value="${a.id}" ${a.id===sel?'selected':''}>${a.icon} ${esc(a.name)}${S.accounts.some(x=>x.cur!==a.cur)?' · '+a.cur:''}</option>`).join('');
+const fCur=()=>F.goalFrom?S.cur:(acc(F.accId)?.cur||S.cur);
 
 /* ---------- movimento ---------- */
 let F={};
@@ -413,11 +424,12 @@ function renderTx(){const t=F.type;
   const cats=t==='tr'?[]:S.cats.filter(c=>c.type===(t==='inc'?'inc':'exp')&&!(F.useOnly&&c.id==='savings'));
   sheet(`${head(F.id?'Modifica movimento':F.useOnly?'Acquisto con '+esc(goal(F.goalFrom)?.name||''):'Nuovo movimento')}
   ${F.useOnly?'':seg([['exp','Spesa'],['inc','Entrata'],['tr','Trasferimento']],t,'ftype')}
-  <input class="amt" inputmode="decimal" placeholder="0,00 €" value="${esc(F.amount)}" oninput="App.fv('amount',this.value)" aria-label="Cifra">
+  <input class="amt" inputmode="decimal" placeholder="0,00 ${sym(fCur())}" value="${esc(F.amount)}" oninput="App.fv('amount',this.value)" aria-label="Cifra">
+  ${S.accounts.some(a=>a.cur!==S.cur)?`<p class="mute" style="text-align:center;margin:-6px 0 6px;font-size:13px">In ${CURS[fCur()]?.[0]||fCur()}${fCur()!==S.cur&&num(F.amount)>0?' · ≈ '+eur(conv(num(F.amount),fCur(),S.cur)):''}</p>`:''}
   ${t!=='tr'?`<div class="cgrid">${cats.map(c=>`<button class="${F.catId===c.id?'on':''}" onclick="App.fcatSel('${c.id}')">${icon(c)}${esc(c.name)}</button>`).join('')}<button onclick="App.quickCat()"><span class="ic" style="background:var(--card2);border:1.5px dashed var(--line);font-size:24px;color:var(--acc)">+</span>Nuova</button></div>`:''}
   ${F.catId==='savings'?`<div class="field"><span>In quale obiettivo?</span>${S.goals.length?`<select onchange="App.fv('goalId',this.value)"><option value="">Scegli…</option>${S.goals.map(g=>`<option value="${g.id}" ${g.id===F.goalId?'selected':''}>${g.icon} ${esc(g.name)}</option>`).join('')}</select>`:`<p class="mute" style="margin:0">Prima crea un obiettivo nella sezione Risparmi.</p>`}</div>`:''}
-  ${F.goalFrom?'':(S.accounts.length?`<div class="field"><span>${t==='tr'?'Da conto':'Conto'}</span><select onchange="App.fv('accId',this.value)">${accOpts(F.accId)}</select></div>`:'')}
-  ${t==='tr'?`<div class="field"><span>A conto</span><select onchange="App.fv('toAccId',this.value)">${accOpts(F.toAccId)}</select></div>`:''}
+  ${F.goalFrom?'':(S.accounts.length?`<div class="field"><span>${t==='tr'?'Da conto':'Conto'}</span><select onchange="App.fv('accId',this.value);App.rtx()">${accOpts(F.accId)}</select></div>`:'')}
+  ${t==='tr'?`<div class="field"><span>A conto</span><select onchange="App.fv('toAccId',this.value);App.rtx()">${accOpts(F.toAccId)}</select></div>${(()=>{const fc=acc(F.accId)?.cur,tc=acc(F.toAccId)?.cur;if(!fc||!tc||fc===tc)return'';const auto=num(F.amount)>0?r2(conv(num(F.amount),fc,tc)):'';return `<div class="field"><span>Arrivano sul conto (${tc}) — vuoto = cambio automatico</span><input inputmode="decimal" placeholder="${auto?String(auto).replace('.',','):'0,00'} ${sym(tc)}" value="${esc(F.toAmount??'')}" oninput="App.fv('toAmount',this.value)"></div>`})()}`:''}
   ${t==='exp'&&F.catId!=='savings'&&S.goals.length&&!F.useOnly?`<div class="field"><span>Pagato con un risparmio?</span><select onchange="App.fv('goalFrom',this.value||null);App.rtx()"><option value="">No, dal conto</option>${S.goals.map(g=>`<option value="${g.id}" ${g.id===F.goalFrom?'selected':''}>🐷 ${esc(g.name)}</option>`).join('')}</select></div>`:''}
   <div class="grid2"><div class="field"><span>Data</span><input type="date" value="${F.date}" onchange="App.fv('date',this.value);App.rtx()"></div><div class="field"><span>Nota</span><input value="${esc(F.note)}" placeholder="Facoltativa" oninput="App.fv('note',this.value)"></div></div>
   ${F.goalFrom?`<p class="mute" style="font-size:13px">Esce dal fondo: non pesa sul conto, sui grafici delle spese e sui tetti del mese.</p>`:''}
@@ -431,6 +443,8 @@ function saveTx(){const amt=num(F.amount);
   if(!F.goalFrom&&!acc(F.accId))return toast('Crea prima un conto');
   const exp=F.type==='exp';
   const t={id:F.id||uid(),type:F.type,amount:r2(amt),catId:F.type==='tr'?null:F.catId,accId:F.accId,toAccId:F.type==='tr'?F.toAccId:null,date:F.date||today(),note:(F.note||'').trim(),goalId:exp&&F.catId==='savings'?F.goalId:null,goalFrom:exp&&F.catId!=='savings'?(F.goalFrom||null):null,rec:F.rec||null};
+  t.cur=t.goalFrom?S.cur:(acc(t.accId)?.cur||S.cur);
+  if(t.type==='tr'){const fc=acc(t.accId)?.cur,tc=acc(t.toAccId)?.cur;const ta=num(F.toAmount);t.toAmount=fc!==tc?(ta>0?r2(ta):r2(conv(t.amount,fc,tc))):null}
   const old=S.tx.find(x=>x.id===t.id);
   if(t.type==='exp'){if(!old){if(t.date>today()){t.pending=true;t.asked=initAsked(t.date)}}else if(old.pending){t.pending=true;const same=old.date===t.date;t.asked=same?old.asked:initAsked(t.date);t.remindAt=same?old.remindAt||null:null}}
   const i=S.tx.findIndex(x=>x.id===t.id);if(i>=0)S.tx[i]=t;else S.tx.push(t);
@@ -440,15 +454,21 @@ function saveTx(){const amt=num(F.amount);
 /* ---------- impostazioni ---------- */
 function settings(){const T=ui.setTab;
   let body='';
-  if(T==='acc')body=`<div class="list">${S.accounts.map(a=>`<button class="row" onclick="App.editAcc('${a.id}')">${icon(a)}<span class="tx"><span class="nm">${esc(a.name)}</span><span class="sub">Saldo iniziale ${eur(+a.initial||0)}</span></span><span class="am">${eur(balance(a.id))}</span></button>`).join('')}</div><div class="btns"><button class="btn pri" onclick="App.editAcc()">+ Nuovo conto</button></div>`;
+  if(T==='acc')body=`<div class="list">${S.accounts.map(a=>`<button class="row" onclick="App.editAcc('${a.id}')">${icon(a)}<span class="tx"><span class="nm">${esc(a.name)}</span><span class="sub">${a.cur} · saldo iniziale ${eur(+a.initial||0,a.cur)}</span></span><span class="am">${eur(balance(a.id),a.cur)}</span></button>`).join('')}</div><div class="btns"><button class="btn pri" onclick="App.editAcc()">+ Nuovo conto</button></div>`;
   if(T==='cat')body=['exp','inc'].map(ty=>`<h3>${ty==='exp'?'Spese':'Entrate'}</h3><div class="list">${S.cats.filter(c=>c.type===ty).map(c=>`<button class="row" onclick="App.editCat('${c.id}',1)">${icon(c)}<span class="tx"><span class="nm">${esc(c.name)}</span><span class="sub">${esc(c.desc||'')}</span></span>${c.cap!=null?`<span class="am" style="font-size:13px">${eur(c.cap)}<small>tetto</small></span>`:''}</button>`).join('')}</div>`).join('')+`<div class="btns"><button class="btn pri" onclick="App.editCat(null,1)">+ Nuova categoria</button></div>`;
-  if(T==='rec')body=`${S.rec.length?`<div class="list">${S.rec.map(r=>{const c=cat(r.catId)||{icon:'❔',color:'#666',name:'?'};return `<button class="row" onclick="App.editRec('${r.id}')">${icon(c)}<span class="tx"><span class="nm">${esc(r.note||c.name)}</span><span class="sub">Ogni mese il giorno ${r.day} · ${esc(acc(r.accId)?.name||'')}</span></span><span class="am ${r.type==='inc'?'pos':''}">${r.type==='inc'?'+':'−'}${eur(r.amount)}</span></button>`}).join('')}</div>`:`<div class="empty">Affitto, abbonamenti, entrate fisse: compaiono in Home da confermare quando arriva il giorno.</div>`}<div class="btns"><button class="btn pri" onclick="App.editRec()">+ Nuova ricorrente</button></div>`;
-  sheet(head('Impostazioni')+seg([['acc','Conti'],['cat','Categorie'],['rec','Ricorrenti']],T,'setTab')+body+`<div class="btns" style="margin-top:24px"><button class="btn sm" onclick="App.close();App.tutStart()">Rivedi il tutorial</button></div>`)}
+  if(T==='rec')body=`${S.rec.length?`<div class="list">${S.rec.map(r=>{const c=cat(r.catId)||{icon:'❔',color:'#666',name:'?'};return `<button class="row" onclick="App.editRec('${r.id}')">${icon(c)}<span class="tx"><span class="nm">${esc(r.note||c.name)}</span><span class="sub">Ogni mese il giorno ${r.day} · ${esc(acc(r.accId)?.name||'')}</span></span><span class="am ${r.type==='inc'?'pos':''}">${r.type==='inc'?'+':'−'}${eur(r.amount,acc(r.accId)?.cur)}</span></button>`}).join('')}</div>`:`<div class="empty">Affitto, abbonamenti, entrate fisse: compaiono in Home da confermare quando arriva il giorno.</div>`}<div class="btns"><button class="btn pri" onclick="App.editRec()">+ Nuova ricorrente</button></div>`;
+  if(T==='cur')body=`<div class="field"><span>Valuta principale (totali, grafici, tetti, risparmi, calcolatore)</span><select onchange="App.setMain(this.value)">${curOpts(S.cur)}</select></div>
+  <p class="mute" style="font-size:13px">Puoi cambiarla quando vuoi: tetti, obiettivi e voci del calcolatore vengono convertiti al cambio attuale. Ogni conto può avere la sua valuta (la scegli aprendo il conto).</p>
+  <div class="btns"><button class="btn sm pri" onclick="App.cvOpen()">💱 Confronta due valute</button><button class="btn sm" onclick="App.ratesUpd(1)">Aggiorna cambi</button></div>
+  <h3>Cambi · 1 € = …</h3><p class="mute" style="font-size:13px;margin:-4px 2px 10px">Aggiornati al ${dShort(S.rates.date)} ${S.rates.date.slice(0,4)} · fonte: ${esc(S.rates.src)}. Puoi correggerli a mano.</p>
+  <div class="list">${Object.keys(CURS).filter(c=>c!=='EUR').map(c=>`<div class="row"><span class="tx"><span class="nm">${c} · ${CURS[c][0]}</span></span><input style="width:110px;flex:none;text-align:right" inputmode="decimal" value="${String(r2x(rate(c))).replace('.',',')}" onchange="App.setRate('${c}',this.value)"></div>`).join('')}</div>`;
+  sheet(head('Impostazioni')+seg([['acc','Conti'],['cat','Categorie'],['rec','Ricorrenti'],['cur','Valute']],T,'setTab')+body+`<div class="btns" style="margin-top:24px"><button class="btn sm" onclick="App.close();App.tutStart()">Rivedi il tutorial</button></div>`)}
 
 let E={};
-function editAcc(id){const a=id?acc(id):null;E=a?{...a}:{name:'',icon:'💵',color:COLORS[3],initial:0};E._k='acc';E._new=!a;renderAcc()}
+function editAcc(id){const a=id?acc(id):null;E=a?{...a}:{name:'',icon:'💵',color:COLORS[3],initial:0,cur:S.cur};E._k='acc';E._new=!a;renderAcc()}
 function renderAcc(){sheet(`${head(E._new?'Nuovo conto':'Modifica conto')}<div class="field"><span>Nome</span><input value="${esc(E.name)}" placeholder="Es. Revolut" oninput="App.evq('name',this.value)"></div>
-  <div class="field"><span>Saldo iniziale €</span><input inputmode="decimal" value="${esc(E.initial)}" oninput="App.evq('initial',this.value)"></div>
+  <div class="field"><span>Valuta del conto</span><select onchange="App.ev('cur',this.value)">${curOpts(E.cur||'EUR')}</select></div>
+  <div class="field"><span>Saldo iniziale ${sym(E.cur||'EUR')}</span><input inputmode="decimal" value="${esc(E.initial)}" oninput="App.evq('initial',this.value)"></div>
   <div class="field"><span>Icona</span>${iconPick(E.icon,'ev')}</div><div class="field"><span>Colore</span>${colorPick(E.color,'ev')}</div>
   <div class="btns"><button class="btn pri" style="flex:1" onclick="App.saveAcc()">Salva</button>${E._new?'':`<button class="btn danger" onclick="App.delAcc()">Elimina</button>`}</div>`)}
 function editCat(id,fromSet){const c=id?cat(id):null;E=c?{...c}:{name:'',icon:'📦',color:COLORS[0],type:'exp',desc:'',cap:null,recalc:true};E._k='cat';E._new=!c;E._set=!!fromSet;renderCat()}
@@ -457,34 +477,49 @@ function renderCat(){const sys=E.sys;
   ${E._new&&!E._tx?seg([['exp','Spesa'],['inc','Entrata']],E.type,'ctype'):''}
   <div class="field"><span>Nome</span><input id="e-n" value="${esc(E.name)}" ${sys?'disabled':''} oninput="App.evq('name',this.value)"></div>
   <div class="field"><span>Descrizione</span><input id="e-d" value="${esc(E.desc)}" placeholder="Es. uscite, serate" oninput="App.evq('desc',this.value)"></div>
-  ${E.type==='exp'&&!sys?`<div class="field"><span>Tetto mensile € (vuoto = nessun tetto)</span><input id="e-c" inputmode="decimal" value="${E.cap??''}" placeholder="Es. 200" oninput="App.evq('capS',this.value)"></div>`:''}
+  ${E.type==='exp'&&!sys?`<div class="field"><span>Tetto mensile ${sym(S.cur)} (vuoto = nessun tetto)</span><input id="e-c" inputmode="decimal" value="${E.cap??''}" placeholder="Es. 200" oninput="App.evq('capS',this.value)"></div>`:''}
   <div class="field"><span>Icona</span>${iconPick(E.icon,'ev')}</div><div class="field"><span>Colore</span>${colorPick(E.color,'ev')}</div>
   <div class="btns"><button class="btn pri" style="flex:1" onclick="App.saveCat()">Salva</button>${!E._new&&!sys?`<button class="btn danger" onclick="App.delCat()">Elimina</button>`:''}</div>`)}
 function editGoal(id){const g=id?goal(id):null;E=g?{...g}:{name:'',icon:'💻',color:COLORS[9],target:'',deadline:addM(ym(today()),12)+'-01'};E._k='goal';E._new=!g;renderGoal()}
 function renderGoal(){sheet(`${head(E._new?'Nuovo obiettivo':'Modifica obiettivo')}<div class="field"><span>Nome</span><input id="e-n" value="${esc(E.name)}" placeholder="Es. MacBook Pro" oninput="App.evq('name',this.value)"></div>
-  <div class="grid2"><div class="field"><span>Obiettivo €</span><input id="e-t" inputmode="decimal" value="${E.target}" oninput="App.evq('target',this.value)"></div><div class="field"><span>Entro il</span><input id="e-dl" type="date" value="${E.deadline}" onchange="App.evq('deadline',this.value)"></div></div>
+  <div class="grid2"><div class="field"><span>Obiettivo ${sym(S.cur)}</span><input id="e-t" inputmode="decimal" value="${E.target}" oninput="App.evq('target',this.value)"></div><div class="field"><span>Entro il</span><input id="e-dl" type="date" value="${E.deadline}" onchange="App.evq('deadline',this.value)"></div></div>
   <div class="field"><span>Icona</span>${iconPick(E.icon,'ev')}</div><div class="field"><span>Colore</span>${colorPick(E.color,'ev')}</div>
   <div class="btns"><button class="btn pri" style="flex:1" onclick="App.saveGoal()">Salva</button>${E._new?'':`<button class="btn danger" onclick="App.delGoal()">Elimina</button>`}</div>`)}
 function editRec(id){const r=id?S.rec.find(x=>x.id===id):null;E=r?{...r}:{type:'exp',amount:'',catId:null,accId:S.accounts[0]?.id,day:+today().slice(8),note:''};E._k='rec';E._new=!r;renderRec()}
 function renderRec(){const cats=S.cats.filter(c=>c.type===E.type&&c.id!=='savings');
   sheet(`${head(E._new?'Nuova ricorrente':'Modifica ricorrente')}${seg([['exp','Spesa'],['inc','Entrata']],E.type,'rtype')}
-  <input class="amt" inputmode="decimal" placeholder="0,00 €" value="${esc(E.amount)}" oninput="App.evq('amount',this.value)">
+  <input class="amt" inputmode="decimal" placeholder="0,00 ${sym(acc(E.accId)?.cur||S.cur)}" value="${esc(E.amount)}" oninput="App.evq('amount',this.value)">
   <div class="cgrid">${cats.map(c=>`<button class="${E.catId===c.id?'on':''}" onclick="App.rcat('${c.id}')">${icon(c)}${esc(c.name)}</button>`).join('')}</div>
   <div class="grid2"><div class="field"><span>Giorno del mese</span><input type="number" min="1" max="31" inputmode="numeric" value="${E.day}" oninput="App.evq('day',this.value)"></div><div class="field"><span>Conto</span><select onchange="App.evq('accId',this.value)">${accOpts(E.accId)}</select></div></div>
   <div class="field"><span>Nome</span><input value="${esc(E.note)}" placeholder="Es. Spotify" oninput="App.evq('note',this.value)"></div>
   <div class="btns"><button class="btn pri" style="flex:1" onclick="App.saveRec()">Salva</button>${E._new?'':`<button class="btn danger" onclick="App.delRec()">Elimina</button>`}</div>`)}
 function rerenderE(){({acc:renderAcc,cat:renderCat,goal:renderGoal,rec:renderRec})[E._k]()}
 
+const cv={a:'100',f:'EUR',t:'CHF'};
+function cvRender(){sheet(`${head('💱 Confronta valute')}
+  <input class="amt" id="cv-a" inputmode="decimal" value="${esc(cv.a)}" oninput="App.cvSet('a',this.value)" aria-label="Importo">
+  <div class="grid2" style="align-items:end"><div class="field"><span>Da</span><select onchange="App.cvSet('f',this.value,1)">${curOpts(cv.f)}</select></div><div class="field"><span>A</span><select onchange="App.cvSet('t',this.value,1)">${curOpts(cv.t)}</select></div></div>
+  <div class="btns" style="justify-content:center"><button class="btn sm" onclick="App.cvSwap()">⇅ Inverti</button></div>
+  <div class="res" style="margin-top:12px"><div class="lbl">${esc(CURS[cv.f][0])} → ${esc(CURS[cv.t][0])}</div><div class="big" id="cv-r"></div><div class="lbl" id="cv-x"></div></div>
+  <p class="mute" style="font-size:13px;text-align:center">Cambi del ${dShort(S.rates.date)} ${S.rates.date.slice(0,4)} · ${esc(S.rates.src)}</p>`);cvUpd()}
+function cvUpd(){const a=num(cv.a);const r=document.getElementById('cv-r'),x=document.getElementById('cv-x');if(!r)return;
+  r.textContent=a>0?eur(conv(a,cv.f,cv.t),cv.t):'—';x.textContent='1 '+cv.f+' = '+conv(1,cv.f,cv.t).toLocaleString('it-IT',{maximumFractionDigits:4})+' '+cv.t+' · 1 '+cv.t+' = '+conv(1,cv.t,cv.f).toLocaleString('it-IT',{maximumFractionDigits:4})+' '+cv.f}
+function ratesUpd(manual){const td=today();if(!manual&&(S.rates.date>=td||S.rates.tried===td))return;S.rates.tried=td;save();
+  const urls=['https://api.frankfurter.dev/v1/latest?from=EUR','https://api.frankfurter.app/latest?from=EUR'];
+  const go=i=>{if(i>=urls.length){if(manual)toast('Cambi non aggiornabili da qui: puoi modificarli a mano');return}
+    fetch(urls[i]).then(r=>r.json()).then(j=>{if(!j||!j.rates)throw 0;const r={EUR:1};Object.keys(CURS).forEach(c=>{if(c!=='EUR')r[c]=j.rates[c]||rate(c)});S.rates={date:j.date||td,src:'BCE',r,tried:td};save();if(sheetEl.classList.contains('hid'))render();else if(ui.setTab==='cur'&&document.querySelector('.panel .seg'))settings();if(manual)toast('Cambi aggiornati')}).catch(()=>go(i+1))};
+  try{go(0)}catch(e){}}
 const TUT=[
   {t:'Benvenuto 👋',x:"Ti mostro in un minuto come funziona l'app. Puoi saltare quando vuoi."},
   {tab:'home',sel:'.hero',t:'Il tuo saldo',x:'Qui vedi quanto hai in totale su tutti i conti, più le entrate e le uscite del mese.'},
-  {tab:'home',sel:'#h-conti',t:'I tuoi conti',x:'Contanti, banca, carta… Tocca un conto per cambiarne il nome e scrivere quanto ci hai adesso: è la prima cosa da fare.'},
+  {tab:'home',sel:'#h-conti',t:'I tuoi conti',x:'Contanti, banca, carta… Tocca un conto per cambiarne il nome, la valuta (es. euro o franchi svizzeri) e scrivere quanto ci hai adesso: è la prima cosa da fare.'},
   {tab:'home',sel:'.fab',t:'Aggiungi un movimento',x:'Con il + segni spese, entrate o trasferimenti: bastano cifra e categoria. Puoi creare nuove categorie con icona e colore. Se metti una data futura, la spesa resta "Da pagare" e l\'app ti chiede conferma.'},
   {tab:'charts',sel:'.chartbox',t:'Grafici',x:'Qui vedi dove vanno i soldi per giorno, settimana, mese o anno. Tocca una categoria per evidenziarla.'},
   {tab:'caps',sel:'#tabs [data-t=caps]',t:'Tetti di spesa',x:'Metti un limite mensile a una categoria (es. Svago 200 €) e vedi quanto puoi spendere oggi e questa settimana.'},
   {tab:'save',sel:'#tabs [data-t=save]',t:'Risparmi',x:"Crea un obiettivo con cifra e scadenza: l'app ti dice quanto mettere da parte ogni mese."},
   {tab:'calc',sel:'#tabs [data-t=calc]',t:'Calcolatore',x:'Scrivi cosa vuoi permetterti e scopri quanto devi guadagnare al mese, tenendo conto delle tue spese.'},
-  {tab:'home',sel:'.gear',t:'Impostazioni',x:'Qui gestisci conti, categorie e spese ricorrenti come affitto e abbonamenti.'},
+  {tab:'home',sel:'.gear',t:'Impostazioni',x:'Qui gestisci conti, categorie, spese ricorrenti come affitto e abbonamenti e le valute.'},
+  {tab:'home',sel:'#cvbtn',t:'Valute 💱',x:'Puoi avere conti in valute diverse, per esempio contanti in euro e un conto in franchi svizzeri: i totali vengono convertiti nella tua valuta principale, che cambi quando vuoi da Impostazioni → Valute. Con questo pulsante confronti due valute al volo.'},
   {t:'Tutto pronto ✅',x:'Inizia scrivendo quanto hai adesso sui tuoi conti, poi aggiungi la prima spesa con il +.',end:1}
 ];
 let tutI=-1;
@@ -508,6 +543,15 @@ function tutShow(){document.querySelectorAll('.spot,.tutc,.tutblock').forEach(e=
     card.style.top=((r.top+r.bottom)/2>H/2?Math.max(12,r.top-ch-20):Math.min(H-ch-12,r.bottom+20))+'px'},fixed?0:250)}
 const App={
   tab(t){ui.tab=t;window.scrollTo(0,0);render()},
+  cvOpen(){if(cv.f===cv.t)cv.t=cv.f==='EUR'?'CHF':'EUR';cvRender();ratesUpd()},
+  cvSet(k,v,re){cv[k]=v;if(re)cvRender();else cvUpd()},
+  cvSwap(){[cv.f,cv.t]=[cv.t,cv.f];cvRender()},
+  ratesUpd,
+  setRate(c,v){const n=num(v);if(!(n>0))return toast('Cambio non valido');S.rates.r[c]=n;S.rates.src='modificato a mano';S.rates.date=today();save();render();toast('Cambio salvato')},
+  setMain(c){const old=S.cur;if(c===old)return;const f=conv(1,old,c);const m=v=>r2(v*f);
+    S.cats.forEach(x=>{if(x.cap!=null)x.cap=m(x.cap)});Object.values(S.adj).forEach(o=>Object.keys(o).forEach(k=>o[k]=m(o[k])));
+    S.goals.forEach(g=>g.target=m(g.target));S.calc.items.forEach(i=>i.amount=m(i.amount));if(S.calc.exp!=null)S.calc.exp=m(S.calc.exp);if(S.calc.inc!=null)S.calc.inc=m(S.calc.inc);
+    S.cur=c;save();settings();render();toast('Valuta principale: '+CURS[c][0])},
   tutStart(){tutI=0;ui.tab='home';window.scrollTo(0,0);render();tutShow()},
   tutGo(n){tutI=Math.max(0,Math.min(TUT.length-1,tutI+n));tutShow()},
   tutEnd(){tutI=-1;tutShow();S.tutDone=true;save();ui.tab='home';window.scrollTo(0,0);render()},
@@ -521,7 +565,7 @@ const App={
   fcat(id){ui.fcat=ui.fcat===id?null:id;render()},
   capP(k){ui.capP=k;render()},
   resolve,
-  editTx(id){const t=S.tx.find(x=>x.id===id);if(t)openTx({...t,amount:String(t.amount).replace('.',','),useOnly:false})},
+  editTx(id){const t=S.tx.find(x=>x.id===id);if(t)openTx({...t,amount:String(t.amount).replace('.',','),toAmount:t.toAmount!=null?String(t.toAmount).replace('.',','):'',useOnly:false})},
   ftype(k){F.type=k;F.catId=null;F.goalFrom=null;F.goalId=null;renderTx()},
   fv(k,v){F[k]=v},rtx(){renderTx()},
   fcatSel(id){F.catId=id;if(id==='savings')F.goalFrom=null;renderTx()},
@@ -543,7 +587,7 @@ const App={
   togRecalc(id){const c=cat(id);c.recalc=!c.recalc;if(c.recalc){const cur=ym(today());for(let m=c.capSince||cur;m<cur;m=addM(m,1))S.resolved[c.id+'|'+m]=1}save();render()},
   newCap(){const L=S.cats.filter(c=>c.type==='exp'&&c.cap==null&&!c.sys);
     sheet(`${head('Imposta un tetto')}<div class="field"><span>Categoria</span><select id="nc-c">${L.map(c=>`<option value="${c.id}">${c.icon} ${esc(c.name)}</option>`).join('')}</select></div>
-    <div class="field"><span>Tetto mensile €</span><input id="nc-a" inputmode="decimal" placeholder="Es. 200"></div>
+    <div class="field"><span>Tetto mensile ${sym(S.cur)}</span><input id="nc-a" inputmode="decimal" placeholder="Es. 200"></div>
     <div class="btns"><button class="btn pri" style="flex:1" onclick="App.saveCap()">Salva</button></div>`)},
   saveCap(){const c=cat(document.getElementById('nc-c')?.value),a=num(document.getElementById('nc-a').value);if(!c)return toast('Nessuna categoria disponibile');if(!(a>0))return toast('Inserisci il tetto');c.cap=r2(a);c.capSince=ym(today());save();close();render()},
   ev(k,v){E[k]=v;rerenderE()},
@@ -553,7 +597,7 @@ const App={
   rcat(id){E.catId=id;renderRec()},
   editAcc,editCat,editGoal,editRec,
   saveAcc(){const n=(E.name||'').trim();if(!n)return toast('Dai un nome al conto');const ini=num(E.initial);
-    const a={id:E.id||uid(),name:n,icon:E.icon,color:E.color,initial:isFinite(ini)?r2(ini):0};const i=S.accounts.findIndex(x=>x.id===a.id);if(i>=0)S.accounts[i]=a;else S.accounts.push(a);save();ui.setTab='acc';settings();render()},
+    const a={id:E.id||uid(),name:n,icon:E.icon,color:E.color,initial:isFinite(ini)?r2(ini):0,cur:E.cur||'EUR'};const i=S.accounts.findIndex(x=>x.id===a.id);if(i>=0)S.accounts[i]=a;else S.accounts.push(a);save();ui.setTab='acc';settings();render()},
   delAcc(){if(S.tx.some(t=>t.accId===E.id||t.toAccId===E.id)||S.rec.some(r=>r.accId===E.id))return toast('Il conto ha dei movimenti: non si può eliminare');if(S.accounts.length<2)return toast('Serve almeno un conto');
     ask('Eliminare il conto '+esc(E.name)+'?','Elimina',()=>{S.accounts=S.accounts.filter(a=>a.id!==E.id);save();settings();render()})},
   saveCat(){const n=(E.name||'').trim();if(!n)return toast('Dai un nome alla categoria');
@@ -582,10 +626,11 @@ if((S.v||1)<2){S.tx.forEach(t=>{if(t.type==='exp'&&t.date>today()){t.pending=tru
 document.querySelectorAll('#tabs button').forEach(b=>b.addEventListener('click',()=>App.tab(b.dataset.t)));
 if(!S.tutDone&&(S.tx.length||S.goals.length||S.accounts.some(x=>+x.initial))){S.tutDone=true;save()}
 if(!S.tutDone)setTimeout(()=>App.tutStart(),400);
+setTimeout(()=>ratesUpd(),1200);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&sheetEl.classList.contains('hid'))render()});
 setInterval(()=>{if(!document.hidden&&sheetEl.classList.contains('hid')&&ui.tab==='home'&&!ui.no)render()},60000);
 render();
-const APP_V='2026-12-18-r10';
+const APP_V='2026-12-19-r11';
 function checkUpdate(){if(!/github\.io$/.test(location.hostname))return;
   fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'}).then(r=>r.text()).then(t=>{const m=t.match(/const APP_V='([^']+)'/);if(m&&m[1]!==APP_V)location.replace(location.pathname+'?v='+Date.now())}).catch(()=>{})}
 checkUpdate();document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkUpdate()});
