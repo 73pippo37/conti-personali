@@ -165,8 +165,11 @@ const CURS={EUR:['Euro','€'],CHF:['Franco svizzero','CHF'],GBP:['Sterlina brit
 const RATES0={EUR:1,CHF:0.9302,GBP:0.83848,USD:1.0711,SEK:11.3355,NOK:10.76,DKK:7.4758,PLN:4.4565,CZK:24.495,HUF:365.68,RON:5.3492,ISK:136.4,TRY:54.9552};
 const sym=c=>(CURS[c]||[c,c])[1];
 const eur=(v,c)=>(v<-0.004?'−':'')+Math.abs(v).toLocaleString('it-IT',{minimumFractionDigits:2,maximumFractionDigits:2})+' '+sym(c||(S&&S.cur)||'EUR');
-const rate=c=>(S.rates&&S.rates.r[c])||RATES0[c]||1;
-const conv=(v,f,t)=>{f=f||'EUR';t=t||'EUR';return f===t?v:v/rate(f)*rate(t)};
+let histKeys=null;
+function histOn(d){if(!S.hist||!d||d>=S.rates.date)return null;if(!histKeys)histKeys=Object.keys(S.hist).sort();
+  let lo=0,hi=histKeys.length-1,k=null;while(lo<=hi){const m=(lo+hi)>>1;if(histKeys[m]<=d){k=histKeys[m];lo=m+1}else hi=m-1}return k?S.hist[k]:null}
+const rate=(c,d)=>{if(c==='EUR')return 1;const h=histOn(d);return (h&&h[c])||(S.rates&&S.rates.r[c])||RATES0[c]||1};
+const conv=(v,f,t,d)=>{f=f||'EUR';t=t||'EUR';return f===t?v:v/rate(f,d)*rate(t,d)};
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const num=v=>{const n=parseFloat(String(v??'').replace(/\./g,(m,i,s)=>s.includes(',')?'':'.').replace(',','.'));return isFinite(n)?n:NaN};
 const mLabel=k=>MESI[+k.slice(5)-1]+' '+k.slice(0,4);
@@ -197,12 +200,12 @@ const nowStr=()=>{const d=new Date();return ds(d)+'T'+pad(d.getHours())+':'+pad(
 const initAsked=date=>{const a=[],t=today();if(t>=addDays(date,-7))a.push('7');if(t>=addDays(date,-1))a.push('1');return a};
 function dueAsk(t){if(!t.pending)return null;if(t.remindAt)return nowStr()>=t.remindAt?'day':null;const td=today(),a=t.asked||[];
   if(td>=t.date)return'day';if(td>=addDays(t.date,-1))return a.includes('1')?null:'1';if(td>=addDays(t.date,-7))return a.includes('7')?null:'7';return null}
-const amt=t=>conv(t.amount,t.cur,S.cur);
+const amt=t=>conv(t.amount,t.cur,S.cur,t.pending?null:t.date);
 const sum=a=>a.reduce((s,t)=>s+amt(t),0);
 const sumCat=(id,a,b)=>sum(S.tx.filter(t=>isSpend(t)&&t.catId===id&&inR(t,a,b)));
 const mStart=m=>m+'-01',mEnd=m=>m+'-'+pad(dim(m));
 
-function balance(id){const a=acc(id);let b=+a.initial||0;const v=t=>conv(t.amount,t.cur,a.cur);
+function balance(id){const a=acc(id);let b=+a.initial||0;const v=t=>conv(t.amount,t.cur,a.cur,t.date);
   for(const t of S.tx){if(t.type==='inc'&&t.accId===id)b+=v(t);else if(isSpend(t)&&t.accId===id)b-=v(t);else if(t.type==='tr'){if(t.accId===id)b-=v(t);if(t.toAccId===id)b+=t.toAmount!=null?t.toAmount:v(t)}}
   return b}
 const balMain=id=>conv(balance(id),acc(id).cur,S.cur);
@@ -449,7 +452,7 @@ function saveTx(){const amt=num(F.amount);
   if(t.type==='exp'){if(!old){if(t.date>today()){t.pending=true;t.asked=initAsked(t.date)}}else if(old.pending){t.pending=true;const same=old.date===t.date;t.asked=same?old.asked:initAsked(t.date);t.remindAt=same?old.remindAt||null:null}}
   const i=S.tx.findIndex(x=>x.id===t.id);if(i>=0)S.tx[i]=t;else S.tx.push(t);
   if(F.recMark){const r=S.rec.find(x=>x.id===F.recMark[0]);if(r&&!r.done.includes(F.recMark[1]))r.done.push(F.recMark[1])}
-  if(!t.goalFrom)S.lastAcc=t.accId;save();close();render();toast('Salvato')}
+  if(!t.goalFrom)S.lastAcc=t.accId;save();close();render();toast('Salvato');if(t.date<(S.histFrom||'9999'))histUpd(1)}
 
 /* ---------- impostazioni ---------- */
 function settings(){const T=ui.setTab;
@@ -460,7 +463,7 @@ function settings(){const T=ui.setTab;
   if(T==='cur')body=`<div class="field"><span>Valuta principale (totali, grafici, tetti, risparmi, calcolatore)</span><select onchange="App.setMain(this.value)">${curOpts(S.cur)}</select></div>
   <p class="mute" style="font-size:13px">Puoi cambiarla quando vuoi: tetti, obiettivi e voci del calcolatore vengono convertiti al cambio attuale. Ogni conto può avere la sua valuta (la scegli aprendo il conto).</p>
   <div class="btns"><button class="btn sm pri" onclick="App.cvOpen()">💱 Confronta due valute</button><button class="btn sm" onclick="App.ratesUpd(1)">Aggiorna cambi</button></div>
-  <h3>Cambi · 1 € = …</h3><p class="mute" style="font-size:13px;margin:-4px 2px 10px">Aggiornati al ${dShort(S.rates.date)} ${S.rates.date.slice(0,4)} · fonte: ${esc(S.rates.src)}. Puoi correggerli a mano.</p>
+  <h3>Cambi · 1 € = …</h3><p class="mute" style="font-size:13px;margin:-4px 2px 10px">Aggiornati al ${dShort(S.rates.date)} ${S.rates.date.slice(0,4)} · fonte: ${esc(S.rates.src)}. Si aggiornano ogni giorno lavorativo con il mercato; ogni movimento viene convertito al cambio del suo giorno. Puoi correggere a mano quelli di oggi.</p>
   <div class="list">${Object.keys(CURS).filter(c=>c!=='EUR').map(c=>`<div class="row"><span class="tx"><span class="nm">${c} · ${CURS[c][0]}</span></span><input style="width:110px;flex:none;text-align:right" inputmode="decimal" value="${String(r2x(rate(c))).replace('.',',')}" onchange="App.setRate('${c}',this.value)"></div>`).join('')}</div>`;
   sheet(head('Impostazioni')+seg([['acc','Conti'],['cat','Categorie'],['rec','Ricorrenti'],['cur','Valute']],T,'setTab')+body+`<div class="btns" style="margin-top:24px"><button class="btn sm" onclick="App.close();App.tutStart()">Rivedi il tutorial</button></div>`)}
 
@@ -500,15 +503,29 @@ function cvRender(){sheet(`${head('💱 Confronta valute')}
   <input class="amt" id="cv-a" inputmode="decimal" value="${esc(cv.a)}" oninput="App.cvSet('a',this.value)" aria-label="Importo">
   <div class="grid2" style="align-items:end"><div class="field"><span>Da</span><select onchange="App.cvSet('f',this.value,1)">${curOpts(cv.f)}</select></div><div class="field"><span>A</span><select onchange="App.cvSet('t',this.value,1)">${curOpts(cv.t)}</select></div></div>
   <div class="btns" style="justify-content:center"><button class="btn sm" onclick="App.cvSwap()">⇅ Inverti</button></div>
-  <div class="res" style="margin-top:12px"><div class="lbl">${esc(CURS[cv.f][0])} → ${esc(CURS[cv.t][0])}</div><div class="big" id="cv-r"></div><div class="lbl" id="cv-x"></div></div>
+  <div class="res" style="margin-top:12px"><div class="lbl">${esc(CURS[cv.f][0])} → ${esc(CURS[cv.t][0])}</div><div class="big" id="cv-r"></div><div class="lbl" id="cv-x"></div><div class="lbl" id="cv-d" style="margin-top:4px"></div></div>
   <p class="mute" style="font-size:13px;text-align:center">Cambi del ${dShort(S.rates.date)} ${S.rates.date.slice(0,4)} · ${esc(S.rates.src)}</p>`);cvUpd()}
 function cvUpd(){const a=num(cv.a);const r=document.getElementById('cv-r'),x=document.getElementById('cv-x');if(!r)return;
-  r.textContent=a>0?eur(conv(a,cv.f,cv.t),cv.t):'—';x.textContent='1 '+cv.f+' = '+conv(1,cv.f,cv.t).toLocaleString('it-IT',{maximumFractionDigits:4})+' '+cv.t+' · 1 '+cv.t+' = '+conv(1,cv.t,cv.f).toLocaleString('it-IT',{maximumFractionDigits:4})+' '+cv.f}
+  r.textContent=a>0?eur(conv(a,cv.f,cv.t),cv.t):'—';x.textContent='1 '+cv.f+' = '+conv(1,cv.f,cv.t).toLocaleString('it-IT',{maximumFractionDigits:4})+' '+cv.t+' · 1 '+cv.t+' = '+conv(1,cv.t,cv.f).toLocaleString('it-IT',{maximumFractionDigits:4})+' '+cv.f;const dd=document.getElementById('cv-d');if(dd){const t=rateDelta(cv.f,cv.t);dd.textContent=t;dd.style.color=t.startsWith('▲')?'var(--pos)':t?'var(--neg)':''}}
 function ratesUpd(manual){const td=today();if(!manual&&(S.rates.date>=td||S.rates.tried===td))return;S.rates.tried=td;save();
   const urls=['https://api.frankfurter.dev/v1/latest?from=EUR','https://api.frankfurter.app/latest?from=EUR'];
   const go=i=>{if(i>=urls.length){if(manual)toast('Cambi non aggiornabili da qui: puoi modificarli a mano');return}
     fetch(urls[i]).then(r=>r.json()).then(j=>{if(!j||!j.rates)throw 0;const r={EUR:1};Object.keys(CURS).forEach(c=>{if(c!=='EUR')r[c]=j.rates[c]||rate(c)});S.rates={date:j.date||td,src:'BCE',r,tried:td};save();if(sheetEl.classList.contains('hid'))render();else if(ui.setTab==='cur'&&document.querySelector('.panel .seg'))settings();if(manual)toast('Cambi aggiornati')}).catch(()=>go(i+1))};
   try{go(0)}catch(e){}}
+function histUpd(force){const td=today();if(!force&&S.histTried===td)return;
+  const back=ds(new Date(Date.now()-12*864e5));const mixed=S.tx.some(t=>(t.cur||'EUR')!==S.cur)||S.accounts.some(a=>a.cur!==S.cur);
+  let from=back;if(mixed)S.tx.forEach(t=>{if(t.date<from)from=t.date});from=addDays(from,-5);
+  if(!force&&S.histFrom&&S.histFrom<=from&&S.histTo>=addDays(td,-1)){S.histTried=td;save();return}
+  S.histTried=td;save();
+  const codes=Object.keys(CURS).filter(c=>c!=='EUR').join(',');
+  fetch('https://api.frankfurter.dev/v1/'+from+'..?from=EUR&symbols='+codes).then(r=>r.json()).then(j=>{if(!j||!j.rates)throw 0;
+    S.hist=S.hist||{};let last=null;Object.keys(j.rates).forEach(d=>{const r={EUR:1};Object.keys(CURS).forEach(c=>{if(c!=='EUR'&&j.rates[d][c])r[c]=j.rates[d][c]});S.hist[d]=r;if(!last||d>last)last=d});
+    histKeys=null;S.histFrom=S.histFrom&&S.histFrom<from?S.histFrom:from;S.histTo=last||S.histTo;
+    if(last&&last>=S.rates.date&&S.rates.src!=='modificato a mano'){S.rates={date:last,src:'BCE',r:{...RATES0,...S.hist[last]},tried:td}}
+    save();if(sheetEl.classList.contains('hid'))render()}).catch(()=>{})}
+function rateDelta(f,t){if(!S.hist)return'';const ks=Object.keys(S.hist).sort();if(ks.length<2)return'';const a=ks[ks.length-1],b=ks[ks.length-2];
+  const x=(S.hist[a][t]||1)/(S.hist[a][f]||1),y=S.hist[b]?(S.hist[b][t]||1)/(S.hist[b][f]||1):0;if(!y)return'';const pc=(x/y-1)*100;
+  return (pc>=0?'▲ +':'▼ −')+Math.abs(pc).toLocaleString('it-IT',{maximumFractionDigits:2})+'% rispetto al '+dShort(b)}
 const TUT=[
   {t:'Benvenuto 👋',x:"Ti mostro in un minuto come funziona l'app. Puoi saltare quando vuoi."},
   {tab:'home',sel:'.hero',t:'Il tuo saldo',x:'Qui vedi quanto hai in totale su tutti i conti, più le entrate e le uscite del mese.'},
@@ -543,7 +560,7 @@ function tutShow(){document.querySelectorAll('.spot,.tutc,.tutblock').forEach(e=
     card.style.top=((r.top+r.bottom)/2>H/2?Math.max(12,r.top-ch-20):Math.min(H-ch-12,r.bottom+20))+'px'},fixed?0:250)}
 const App={
   tab(t){ui.tab=t;window.scrollTo(0,0);render()},
-  cvOpen(){if(cv.f===cv.t)cv.t=cv.f==='EUR'?'CHF':'EUR';cvRender();ratesUpd()},
+  cvOpen(){if(cv.f===cv.t)cv.t=cv.f==='EUR'?'CHF':'EUR';cvRender();ratesUpd();histUpd()},
   cvSet(k,v,re){cv[k]=v;if(re)cvRender();else cvUpd()},
   cvSwap(){[cv.f,cv.t]=[cv.t,cv.f];cvRender()},
   ratesUpd,
@@ -551,7 +568,7 @@ const App={
   setMain(c){const old=S.cur;if(c===old)return;const f=conv(1,old,c);const m=v=>r2(v*f);
     S.cats.forEach(x=>{if(x.cap!=null)x.cap=m(x.cap)});Object.values(S.adj).forEach(o=>Object.keys(o).forEach(k=>o[k]=m(o[k])));
     S.goals.forEach(g=>g.target=m(g.target));S.calc.items.forEach(i=>i.amount=m(i.amount));if(S.calc.exp!=null)S.calc.exp=m(S.calc.exp);if(S.calc.inc!=null)S.calc.inc=m(S.calc.inc);
-    S.cur=c;save();settings();render();toast('Valuta principale: '+CURS[c][0])},
+    S.cur=c;save();settings();render();histUpd(1);toast('Valuta principale: '+CURS[c][0])},
   tutStart(){tutI=0;ui.tab='home';window.scrollTo(0,0);render();tutShow()},
   tutGo(n){tutI=Math.max(0,Math.min(TUT.length-1,tutI+n));tutShow()},
   tutEnd(){tutI=-1;tutShow();S.tutDone=true;save();ui.tab='home';window.scrollTo(0,0);render()},
@@ -626,11 +643,12 @@ if((S.v||1)<2){S.tx.forEach(t=>{if(t.type==='exp'&&t.date>today()){t.pending=tru
 document.querySelectorAll('#tabs button').forEach(b=>b.addEventListener('click',()=>App.tab(b.dataset.t)));
 if(!S.tutDone&&(S.tx.length||S.goals.length||S.accounts.some(x=>+x.initial))){S.tutDone=true;save()}
 if(!S.tutDone)setTimeout(()=>App.tutStart(),400);
-setTimeout(()=>ratesUpd(),1200);
+setTimeout(()=>{ratesUpd();histUpd()},1200);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){ratesUpd();histUpd()}});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&sheetEl.classList.contains('hid'))render()});
 setInterval(()=>{if(!document.hidden&&sheetEl.classList.contains('hid')&&ui.tab==='home'&&!ui.no)render()},60000);
 render();
-const APP_V='2026-12-19-r11';
+const APP_V='2026-12-19-r12';
 function checkUpdate(){if(!/github\.io$/.test(location.hostname))return;
   fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'}).then(r=>r.text()).then(t=>{const m=t.match(/const APP_V='([^']+)'/);if(m&&m[1]!==APP_V)location.replace(location.pathname+'?v='+Date.now())}).catch(()=>{})}
 checkUpdate();document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkUpdate()});
