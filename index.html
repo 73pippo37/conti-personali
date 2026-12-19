@@ -668,8 +668,8 @@ const App={
   tab(t){ui.tab=t;window.scrollTo(0,0);render()},
   account(){accountSheet()},
   ask2(i){modalEl.classList.add('hid');const c=ask2Cb[i];ask2Cb=[];c&&c()},
-  async login(){const e=document.getElementById('au-e').value.trim(),p=document.getElementById('au-p').value;if(!e||!p)return toast('Scrivi email e password');try{await Sync.signIn(e,p);close();toast('Accesso fatto')}catch(x){toast(/confirm/i.test(x.message)?'Conferma prima la mail che ti abbiamo mandato':'Email o password non corrette')}},
-  async signup(){const e=document.getElementById('au-e').value.trim(),p=document.getElementById('au-p').value;if(!e||p.length<6)return toast('Email e password di almeno 6 caratteri');try{const d=await Sync.signUp(e,p);close();toast(d.session?'Account creato':'Controlla la mail per confermare l\'account')}catch(x){toast(/registered/i.test(x.message)?'Questa email ha già un account: accedi':'Non riesco a creare l\'account, riprova')}},
+  async login(){const e=document.getElementById('au-e').value.trim(),p=document.getElementById('au-p').value;if(!e||!p)return toast('Scrivi email e password');if(App._busy)return;App._busy=true;setTimeout(()=>App._busy=false,4000);try{await Sync.signIn(e,p);close();toast('Accesso fatto')}catch(x){toast(/confirm/i.test(x.message)?'Conferma prima la mail che ti abbiamo mandato':'Email o password non corrette')}},
+  async signup(){const e=document.getElementById('au-e').value.trim(),p=document.getElementById('au-p').value;if(!e||p.length<6)return toast('Email e password di almeno 6 caratteri');if(App._busy)return;App._busy=true;toast('Creo l\'account…');try{const d=await Sync.signUp(e,p);close();toast(d.session?'Account creato':'Account creato: conferma la mail che ti abbiamo mandato, poi tocca Accedi')}catch(x){toast(/registered/i.test(x.message)?'Questa email ha già un account: tocca Accedi':/rate|seconds/i.test(x.message)?'Mail già inviata: controlla la posta, poi tocca Accedi':'Non riesco a creare l\'account, riprova')}finally{App._busy=false}},
   async magic(){const e=document.getElementById('au-e').value.trim();if(!e)return toast("Scrivi l'email");try{await Sync.link(e);toast('Ti ho mandato un link: aprilo da questo telefono')}catch(x){toast('Non riesco a mandare il link, riprova tra poco')}},
   async syncNow(){await Sync.push();accountSheet();toast('Salvato online')},
   logout(){ask('Uscire dall\'account? I dati restano su questo telefono.','Esci',async()=>{await Sync.out();close();render();toast('Sei uscito')})},
@@ -764,7 +764,7 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden){ratesUpd(
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&sheetEl.classList.contains('hid'))render()});
 setInterval(()=>{if(!document.hidden&&sheetEl.classList.contains('hid')&&ui.tab==='home'&&!ui.no)render()},60000);
 render();
-const APP_V='2026-12-19-r14';
+const APP_V='2026-12-19-r15';
 function checkUpdate(){if(!/github\.io$/.test(location.hostname)||location.hash.includes('access_token')||location.hash.includes('error'))return;
   fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'}).then(r=>r.text()).then(t=>{const m=t.match(/const APP_V='([^']+)'/);if(m&&m[1]!==APP_V)location.replace(location.pathname+'?v='+Date.now())}).catch(()=>{})}
 checkUpdate();document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkUpdate()});
