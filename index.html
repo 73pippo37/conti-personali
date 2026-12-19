@@ -640,11 +640,13 @@ function accountSheet(){const u=Sync.user;
     <div class="btns"><button class="btn" style="flex:1" onclick="App.magic()">✉️ Mandami un link per entrare senza password</button></div>`)}
 /* ---------- movimenti dalla banca (Comandi Rapidi) ---------- */
 const FN_URL=SB_URL+'/functions/v1/conti-movimento';
-const Bank={token:null,reqs:[],
+const Bank={token:null,reqs:[],mmap:{},
+  mkey(m){return String(m||'').toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g,' ').trim().slice(0,60)},
   async fetch(){if(!Sync.user)return;try{const{data,error}=await Sync.sb.from('conti_requests').select('*').in('status',['pending','added']).order('created_at');if(error)throw error;
       const added=data.filter(r=>r.status==='added'&&r.amount>0);
       for(const r of added)if(!S.tx.some(t=>t.bank===r.id))this.addTx(r,r.cat_label);
       if(added.length){await Sync.sb.from('conti_requests').update({status:'imported',resolved_at:new Date().toISOString()}).in('id',added.map(r=>r.id));save();toast(added.length===1?'Aggiunto 1 movimento dalla banca':'Aggiunti '+added.length+' movimenti dalla banca')}
+      try{const{data:mm}=await Sync.sb.from('conti_merchants').select('merchant_key,cat_label');this.mmap={};(mm||[]).forEach(x=>this.mmap[x.merchant_key]=x.cat_label)}catch(e){}
       this.reqs=data.filter(r=>r.status==='pending');render()}catch(e){console.log(e)}},
   accId(){return S.bankAcc&&acc(S.bankAcc)?S.bankAcc:(S.accounts.find(a=>/carta|poste|banca/i.test(a.name))||S.accounts[0]).id},
   catFor(label,kind){const L=String(label||'').trim().toLowerCase();const cs=S.cats.filter(c=>c.type===kind&&c.id!=='savings');
@@ -652,7 +654,8 @@ const Bank={token:null,reqs:[],
   addTx(r,label,catId){const a=acc(this.accId());const d=new Date(r.created_at);
     S.tx.push({id:uid(),type:r.kind==='inc'?'inc':'exp',amount:r2(+r.amount),cur:a?.cur||'EUR',catId:catId||this.catFor(label,r.kind==='inc'?'inc':'exp'),accId:a?.id,toAccId:null,date:ds(d),note:r.merchant||'',goalFrom:null,bank:r.id})},
   async decide(id,add){const r=this.reqs.find(x=>x.id===id);if(!r)return;
-    if(add){const amt=num(document.getElementById('rq-a-'+id)?.value);if(!(amt>0))return toast('Scrivi l\'importo');const cat=document.getElementById('rq-c-'+id)?.value;r.amount=amt;this.addTx(r,null,cat);save()}
+    if(add){const amt=num(document.getElementById('rq-a-'+id)?.value);if(!(amt>0))return toast('Scrivi l\'importo');const cat=document.getElementById('rq-c-'+id)?.value;r.amount=amt;this.addTx(r,null,cat);save();
+      const c=S.cats.find(x=>x.id===cat);if(r.merchant&&c){const lab=c.icon+' '+c.name,k=this.mkey(r.merchant);this.mmap[k]=lab;try{Sync.sb.from('conti_merchants').upsert({user_id:Sync.user.id,merchant_key:k,cat_label:lab,updated_at:new Date().toISOString()}).then(()=>{})}catch(e){}}}
     this.reqs=this.reqs.filter(x=>x.id!==id);render();
     try{await Sync.sb.from('conti_requests').update({status:add?'imported':'dismissed',amount:add?r.amount:r.amount,resolved_at:new Date().toISOString()}).eq('id',id)}catch(e){}
     toast(add?'Movimento aggiunto':'Movimento ignorato')},
@@ -662,7 +665,7 @@ const Bank={token:null,reqs:[],
     this.token=tok;accountSheet();toast('Codice creato: copialo nel comando rapido')}};
 window.__bank=Bank;
 function reqHTML(){if(!Bank.reqs.length)return'';
-  return `<h3>Da aggiungere dalla banca</h3>`+Bank.reqs.map(r=>{const inc=r.kind==='inc';const cs=S.cats.filter(c=>c.type===(inc?'inc':'exp')&&c.id!=='savings');const def=Bank.catFor(r.cat_label,inc?'inc':'exp');
+  return `<h3>Da aggiungere dalla banca</h3>`+Bank.reqs.map(r=>{const inc=r.kind==='inc';const cs=S.cats.filter(c=>c.type===(inc?'inc':'exp')&&c.id!=='savings');const def=Bank.catFor(r.cat_label||(r.merchant?Bank.mmap[Bank.mkey(r.merchant)]:null),inc?'inc':'exp');
     const t=new Date(r.created_at);return `<div class="alert"><p>${inc?'⬆️':'⬇️'} <b>Movimento in ${inc?'entrata':'uscita'}</b> · ${dShort(ds(t))} ${t.toTimeString().slice(0,5)}${r.merchant?' · '+esc(r.merchant):''}</p>
     <div class="grid2"><div class="field"><span>Importo ${sym(acc(Bank.accId())?.cur||S.cur)}</span><input id="rq-a-${r.id}" inputmode="decimal" value="${r.amount?(+r.amount).toFixed(2).replace('.',','):''}" placeholder="0,00"></div>
     <div class="field"><span>Categoria</span><select id="rq-c-${r.id}">${cs.map(c=>`<option value="${c.id}" ${c.id===def?'selected':''}>${c.icon} ${esc(c.name)}</option>`).join('')}</select></div></div>
@@ -671,13 +674,14 @@ function bankHelp(){const step=(n,t)=>`<div class="row" style="align-items:flex-
   sheet(head('Come si collega')+`<p class="mute" style="font-size:14px;margin-top:0">Serve iOS 27 e l'app Comandi Rapidi. Prima crea il codice personale in Account. Indirizzo da usare: <b style="word-break:break-all">${FN_URL}</b> <button class="btn sm" onclick="App.copyUrl()">Copia</button></p>
   <h3>Comando rapido "Conti: movimento"</h3><div class="list">
   ${step(1,'Nuovo comando rapido. Azione <b>Testo</b>: incolla il tuo codice personale. Rinomina la variabile in <b>Codice</b>.')}
-  ${step(2,'Azione <b>Ottieni contenuto dell\'URL</b> con l\'indirizzo sopra. Metodo <b>POST</b>, corpo <b>JSON</b> con i campi: <b>token</b> = Codice, <b>azione</b> = nuovo, <b>fonte</b> = notifica, <b>testo</b> = Input comando rapido (il messaggio della notifica).')}
+  ${step(2,'Azione <b>Ottieni contenuto dell\'URL</b> con l\'indirizzo sopra. Metodo <b>POST</b>, corpo <b>JSON</b> con i campi: <b>token</b> = Codice, <b>azione</b> = nuovo, <b>fonte</b> = notifica, <b>titolo</b> = Titolo della notifica, <b>testo</b> = Messaggio della notifica. Se la notifica ha l\'importo (Revolut, Intesa…) lo legge da solo.')}
   ${step(3,'<b>Ottieni valore dizionario</b> «doppione». <b>Se</b> è vero → <b>Interrompi comando rapido</b>.')}
   ${step(4,'<b>Scegli dal menu</b> con domanda = valore «domanda», opzioni <b>Aggiungi</b> e <b>No</b>.')}
-  ${step(5,'In <b>Aggiungi</b>: se «chiedi_importo» è vero, <b>Richiedi input</b> (numero) «Quanto?». Poi <b>Scegli dall\'elenco</b> sul valore «categorie». Poi <b>Ottieni contenuto dell\'URL</b> POST JSON: token, <b>azione</b> = rispondi, <b>id</b> = valore «id», <b>scelta</b> = Aggiungi, <b>importo</b>, <b>categoria</b>.')}
+  ${step(5,'In <b>Aggiungi</b>: se «chiedi_importo» è vero (es. Poste), <b>Richiedi input</b> (numero) «Quanto?». Poi <b>Scegli dall\'elenco</b> sul valore «categorie» (la prima è quella già usata per quell\'esercente). Poi <b>Ottieni contenuto dell\'URL</b> POST JSON: token, <b>azione</b> = rispondi, <b>id</b> = valore «id», <b>scelta</b> = Aggiungi, <b>importo</b>, <b>categoria</b>.')}
   ${step(6,'In <b>No</b>: <b>Ottieni contenuto dell\'URL</b> POST JSON: token, azione = rispondi, id, <b>scelta</b> = No.')}</div>
   <h3>Automazioni</h3><div class="list">
-  ${step('🔔','Comandi Rapidi → Automazione → + → <b>Notifica</b>: app <b>Poste Italiane</b> (o la tua banca), messaggio contiene <b>movimento</b>. Esegui immediatamente → comando «Conti: movimento».')}
+  ${step('🔔','Comandi Rapidi → Automazione → + → <b>Notifica</b>: app <b>Poste Italiane</b>, messaggio contiene <b>movimento</b>. Esegui immediatamente → comando «Conti: movimento».')}
+  ${step('➕','Ripeti l\'automazione <b>Notifica</b> per ogni altra banca (Revolut, Intesa Sanpaolo…): scegli la sua app e, se vuoi, filtra il messaggio con <b>€</b>. Stesso comando «Conti: movimento».')}
   ${step('💳','Automazione → + → <b>Transazione</b>: scegli la carta. Comando uguale ma con <b>fonte</b> = applepay, <b>importo</b> = Importo e <b>esercente</b> = Esercente della transazione.')}</div>
   <p class="mute" style="font-size:13px">Se non rispondi subito, il movimento ti aspetta qui in Home in «Da aggiungere». Se hai già risposto dal comando rapido, non ricompare. Un pagamento con Apple Pay non viene chiesto due volte.</p>`)}
 const TUT=[
@@ -819,7 +823,7 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden){ratesUpd(
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&sheetEl.classList.contains('hid'))render()});
 setInterval(()=>{if(!document.hidden&&sheetEl.classList.contains('hid')&&ui.tab==='home'&&!ui.no)render()},60000);
 render();
-const APP_V='2026-12-19-r16';
+const APP_V='2026-12-19-r17';
 function checkUpdate(){if(!/github\.io$/.test(location.hostname)||location.hash.includes('access_token')||location.hash.includes('error'))return;
   fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'}).then(r=>r.text()).then(t=>{const m=t.match(/const APP_V='([^']+)'/);if(m&&m[1]!==APP_V)location.replace(location.pathname+'?v='+Date.now())}).catch(()=>{})}
 checkUpdate();document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkUpdate()});
