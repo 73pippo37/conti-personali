@@ -651,10 +651,10 @@ const Bank={token:null,reqs:[],mmap:{},
   accId(){return S.bankAcc&&acc(S.bankAcc)?S.bankAcc:(S.accounts.find(a=>/carta|poste|banca/i.test(a.name))||S.accounts[0]).id},
   catFor(label,kind){const L=String(label||'').trim().toLowerCase();const cs=S.cats.filter(c=>c.type===kind&&c.id!=='savings');
     return (cs.find(c=>(c.icon+' '+c.name).toLowerCase()===L)||cs.find(c=>L&&L.endsWith(c.name.toLowerCase()))||cs.find(c=>/altro/i.test(c.name))||cs[0]).id},
-  addTx(r,label,catId){const a=acc(this.accId());const d=new Date(r.created_at);
+  addTx(r,label,catId,accId){const a=acc(accId)||S.accounts.find(x=>r.acc_label&&x.name.toLowerCase()===String(r.acc_label).toLowerCase())||acc(this.accId());const d=new Date(r.created_at);
     S.tx.push({id:uid(),type:r.kind==='inc'?'inc':'exp',amount:r2(+r.amount),cur:a?.cur||'EUR',catId:catId||this.catFor(label,r.kind==='inc'?'inc':'exp'),accId:a?.id,toAccId:null,date:ds(d),note:r.merchant||'',goalFrom:null,bank:r.id})},
   async decide(id,add){const r=this.reqs.find(x=>x.id===id);if(!r)return;
-    if(add){const amt=num(document.getElementById('rq-a-'+id)?.value);if(!(amt>0))return toast('Scrivi l\'importo');const cat=document.getElementById('rq-c-'+id)?.value;r.amount=amt;this.addTx(r,null,cat);save();
+    if(add){const amt=num(document.getElementById('rq-a-'+id)?.value);if(!(amt>0))return toast('Scrivi l\'importo');const cat=document.getElementById('rq-c-'+id)?.value;r.amount=amt;this.addTx(r,null,cat,document.getElementById('rq-o-'+id)?.value);save();
       const c=S.cats.find(x=>x.id===cat);if(r.merchant&&c){const lab=c.icon+' '+c.name,k=this.mkey(r.merchant);this.mmap[k]=lab;try{Sync.sb.from('conti_merchants').upsert({user_id:Sync.user.id,merchant_key:k,cat_label:lab,updated_at:new Date().toISOString()}).then(()=>{})}catch(e){}}}
     this.reqs=this.reqs.filter(x=>x.id!==id);render();
     try{await Sync.sb.from('conti_requests').update({status:add?'imported':'dismissed',amount:add?r.amount:r.amount,resolved_at:new Date().toISOString()}).eq('id',id)}catch(e){}
@@ -669,6 +669,7 @@ function reqHTML(){if(!Bank.reqs.length)return'';
     const t=new Date(r.created_at);return `<div class="alert"><p>${inc?'⬆️':'⬇️'} <b>Movimento in ${inc?'entrata':'uscita'}</b> · ${dShort(ds(t))} ${t.toTimeString().slice(0,5)}${r.merchant?' · '+esc(r.merchant):''}</p>
     <div class="grid2"><div class="field"><span>Importo ${sym(acc(Bank.accId())?.cur||S.cur)}</span><input id="rq-a-${r.id}" inputmode="decimal" value="${r.amount?(+r.amount).toFixed(2).replace('.',','):''}" placeholder="0,00"></div>
     <div class="field"><span>Categoria</span><select id="rq-c-${r.id}">${cs.map(c=>`<option value="${c.id}" ${c.id===def?'selected':''}>${c.icon} ${esc(c.name)}</option>`).join('')}</select></div></div>
+    ${S.accounts.length>1?`<div class="field"><span>Conto</span><select id="rq-o-${r.id}">${accOpts((S.accounts.find(a=>String(r.raw||'').toLowerCase().includes(a.name.toLowerCase().split(' ')[0]))||acc(Bank.accId())).id)}</select></div>`:''}
     <div class="btns"><button class="btn sm pri" onclick="App.reqDo('${r.id}',1)">Aggiungi ${inc?'a entrate':'a spese'}</button><button class="btn sm" onclick="App.reqDo('${r.id}',0)">No</button></div></div>`}).join('')}
 function bankHelp(){const step=(n,t)=>`<div class="row" style="align-items:flex-start"><span class="ic" style="background:#2e86de2e;font-weight:800">${n}</span><span class="tx" style="white-space:normal"><span class="sub" style="white-space:normal;color:var(--ink);font-size:14px">${t}</span></span></div>`;
   sheet(head('Come si collega')+`<p class="mute" style="font-size:14px;margin-top:0">Serve iOS 27 e l'app Comandi Rapidi. Prima crea il codice personale in Account. Indirizzo da usare: <b style="word-break:break-all">${FN_URL}</b> <button class="btn sm" onclick="App.copyUrl()">Copia</button></p>
@@ -823,7 +824,7 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden){ratesUpd(
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&sheetEl.classList.contains('hid'))render()});
 setInterval(()=>{if(!document.hidden&&sheetEl.classList.contains('hid')&&ui.tab==='home'&&!ui.no)render()},60000);
 render();
-const APP_V='2026-12-19-r17';
+const APP_V='2026-12-19-r18';
 function checkUpdate(){if(!/github\.io$/.test(location.hostname)||location.hash.includes('access_token')||location.hash.includes('error'))return;
   fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'}).then(r=>r.text()).then(t=>{const m=t.match(/const APP_V='([^']+)'/);if(m&&m[1]!==APP_V)location.replace(location.pathname+'?v='+Date.now())}).catch(()=>{})}
 checkUpdate();document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkUpdate()});
